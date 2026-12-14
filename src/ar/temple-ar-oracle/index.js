@@ -305,12 +305,22 @@ class TempleArOracle extends HTMLElement {
       this._camera = camera;
 
        camera.start().then(() => {
+         if (this._destroyed) {
+           try { camera.stop(); } catch (e) {}
+           const stream = this._els?.video?.srcObject;
+           if (stream && stream.getTracks) stream.getTracks().forEach(t => t.stop());
+           resolve();
+           return;
+         }
          // 低階裝置多留一點時間給 video、頁面合成與權限提示完成；這段期間
          // 仍由 ritual-overlay 蓋住鏡頭，不會露出未去背的原始畫面。
          inferenceEnabledAt = performance.now() + (profile.isLowEnd ? 350 : 180);
          resolve();
        }).catch((error) => {
          this._cameraPromise = null;
+         try { camera.stop(); } catch (e) {}
+         try { hands.close(); } catch (e) {}
+         try { selfieSegmentation.close(); } catch (e) {}
          reject(error);
        });
     });

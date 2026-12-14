@@ -5,8 +5,10 @@
 import { computed, ref, watch } from 'vue'
 import MarkdownText from '@/components/MarkdownText.vue'
 import FortuneChat from '@/desktop/components/FortuneChat.vue'
+import AlmanacGuidanceForm from '@/desktop/components/AlmanacGuidanceForm.vue'
 
 interface ReadingInterpretation {
+  offline?: boolean
   overall_meaning?: string
   relation_to_question?: string
   suggested_actions?: string[]
@@ -30,6 +32,7 @@ const props = defineProps<{
      空字串代表資料還沒到齊，先開對話、等資料到了再送。 */
   chatContext?: string | null
   chatSuggestions?: string[]
+  sessionId?: string | null
 }>()
 
 interface Tab {
@@ -45,6 +48,7 @@ const tabs = computed<Tab[]>(() => {
   }
   if (props.interpretation?.suggested_actions?.length) list.push({ key: 'actions', label: '可以這樣做' })
   if (props.chatContext != null) list.push({ key: 'ask', label: '問金鶴' })
+  if (props.sessionId && props.interpretation && !props.interpretation.offline) list.push({ key: 'almanac', label: '擇日建議' })
   // 「帶走」放在最後：先讀懂籤，再談怎麼帶回家
   if (props.shareUrl || props.offlineHint) list.push({ key: 'takeaway', label: '帶 走' })
   return list
@@ -108,6 +112,8 @@ watch(
           神明正在為你解這支籤，稍待片刻…
         </p>
       </template>
+
+      <template v-else-if="active === 'almanac'"><AlmanacGuidanceForm :session-id="props.sessionId!" /></template>
 
       <template v-else-if="active === 'takeaway'">
         <div v-if="shareUrl" class="takeaway">

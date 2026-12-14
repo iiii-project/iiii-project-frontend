@@ -31,6 +31,8 @@ type JsQrFn = typeof import('jsqr').default
 let jsQR: JsQrFn | null = null
 let stopped = false
 let lastDecodeAt = 0
+let generation = 0
+let starting = false
 
 async function prepareDecoder() {
   const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector
@@ -48,38 +50,48 @@ async function prepareDecoder() {
 }
 
 async function start(options: { facingMode?: 'environment' | 'user' } = {}) {
-  if (scanning.value) return
+  if (scanning.value || starting) return
+  const current = ++generation
+  starting = true
   stopped = false
   hint.value = ''
   try {
     await prepareDecoder()
-    stream = await navigator.mediaDevices.getUserMedia({
+    if (stopped || current !== generation) return
+    const nextStream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: options.facingMode ?? 'environment' },
       audio: false
     })
-    if (stopped) {
-      stream.getTracks().forEach((track) => track.stop())
-      stream = null
+    if (stopped || current !== generation) {
+      nextStream.getTracks().forEach((track) => track.stop())
       return
     }
+    stream = nextStream
     const video = videoEl.value
-    if (!video) return
+    if (!video) { stop(); return }
     video.srcObject = stream
     video.setAttribute('playsinline', 'true') // iOS 不要自己跳全螢幕播放
     await video.play()
+    if (stopped || current !== generation) return
     scanning.value = true
     hint.value = '把籤上的 QR 對進框內'
     tick()
   } catch (error) {
+    if (stopped || current !== generation) return
+    stop()
     scanning.value = false
     const name = (error as { name?: string })?.name
     if (name === 'NotAllowedError') emit('error', '沒有取得相機權限，請在瀏覽器設定允許相機後再試。')
     else if (name === 'NotFoundError' || name === 'OverconstrainedError') emit('error', '找不到可用的相機，可以改用輸入籤號的方式。')
     else emit('error', '無法開啟相機，可以改用輸入籤號的方式。')
+  } finally {
+    if (current === generation) starting = false
   }
 }
 
 function stop() {
+  generation += 1
+  starting = false
   stopped = true
   scanning.value = false
   if (rafId) cancelAnimationFrame(rafId)
@@ -126,6 +138,7 @@ async function tick() {
         found = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' })?.data ?? ''
       }
     }
+    if (!scanning.value) return
     if (found) {
       stop()
       emit('decoded', found)
@@ -134,7 +147,7 @@ async function tick() {
   } catch {
     // 單格解碼失敗（曝光不足、影格還沒好）不必理它，下一格再試
   }
-  rafId = requestAnimationFrame(() => void tick())
+  if (scanning.value) rafId = requestAnimationFrame(() => void tick())
 }
 
 onBeforeUnmount(stop)

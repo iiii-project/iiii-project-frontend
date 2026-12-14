@@ -80,3 +80,28 @@ export async function getDivination(sessionId: string): Promise<DivinationSessio
   )
   return unwrap(data)
 }
+
+
+export interface AlmanacDay {
+  date: string
+  lunar_date: string
+  yi: string[]
+  ji: string[]
+}
+
+export interface AlmanacGuidance {
+  question: string
+  start_date: string
+  end_date: string
+  almanac_days: AlmanacDay[]
+  almanac_source: string
+  summary: string
+  recommendations: { date: string; reason: string }[]
+}
+
+export async function getAlmanacGuidance(sessionId: string, payload: { question: string; start_date: string; end_date: string }): Promise<AlmanacGuidance> {
+  const { data } = await apiClient.post<ApiResponse<AlmanacGuidance> | AlmanacGuidance>(
+    `/divinations/${sessionId}/almanac-guidance/`, payload
+  )
+  return unwrap(data)
+}

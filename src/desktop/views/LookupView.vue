@@ -178,6 +178,7 @@ function goStep(next: number) {
 /* 領籤過場（龍銜籤）：跟求籤同一段動畫，在籤詩掀出來之前跑一次。 */
 const transitionEl = ref<InstanceType<typeof OracleTransition> | null>(null)
 const interpretation = ref<Interpretation | null>(null)
+const almanacSessionId = ref<string | null>(null)
 const waitingInterpretation = ref(false)
 const aiNote = ref('')
 const shareUrl = ref('')
@@ -213,6 +214,7 @@ async function submit() {
     })
     /* QR 與 AI 解籤在過場開始前就發出去，讓那 5 秒的動畫時間拿去等它們，
        揭曉的時候籤詩（多半連解籤）已經備好。 */
+    almanacSessionId.value = session.session_id
     void buildShareQr(session.session_id)
     void askAi(session.session_id)
     await revealWithTransition()
@@ -261,6 +263,7 @@ async function askAi(sessionId: string) {
 
 function restart() {
   step.value = 1
+  almanacSessionId.value = null
   numberInput.value = ''
   fortune.value = null
   category.value = null
@@ -555,6 +558,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
             :translation="fortune.translation"
             :explanation="fortune.story"
             :interpretation="interpretation"
+            :session-id="almanacSessionId"
             :share-url="shareUrl || null"
             :qr-data-url="qrDataUrl"
             :offline-hint="shareUrl ? null : '離線查詢沒有留下紀錄，無法用 QR 帶走。'"

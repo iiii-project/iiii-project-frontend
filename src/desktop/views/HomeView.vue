@@ -79,6 +79,21 @@ const MUSIC_FADE_MS = 1800
 let templeMusic: HTMLAudioElement | null = null
 let musicFadeRaf = 0
 let musicFadingOut = false
+let musicActive = false
+
+function clearMusicResume() {
+  window.removeEventListener('pointerdown', resumeTempleMusic)
+  window.removeEventListener('keydown', resumeTempleMusic)
+}
+
+function resumeTempleMusic() {
+  clearMusicResume()
+  const audio = templeMusic
+  if (!musicActive || !audio) return
+  void audio.play().then(() => {
+    if (musicActive && templeMusic === audio) fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS)
+  }).catch(() => undefined)
+}
 
 function fadeAudioVolume(audio: HTMLAudioElement, target: number, duration: number) {
   if (musicFadeRaf) cancelAnimationFrame(musicFadeRaf)
@@ -109,9 +124,12 @@ function primeTempleMusic() {
     }
   })
   audio.addEventListener('ended', () => {
+    if (!musicActive || templeMusic !== audio) return
     musicFadingOut = false
     audio.currentTime = 0
-    void audio.play().then(() => fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS)).catch(() => undefined)
+    void audio.play().then(() => {
+      if (musicActive && templeMusic === audio) fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS)
+    }).catch(() => undefined)
   })
   audio.load()
 }
@@ -120,6 +138,7 @@ function primeTempleMusic() {
    直接在 mounted 呼叫 play() 十之八九會被擋。先試一次，被拒絕就退而求其次，
    等使用者在頁面上第一次點擊/按鍵，才真的開始播（一樣有淡入，不會突然很大聲）。 */
 function startTempleMusic() {
+  musicActive = true
   primeTempleMusic()
   const audio = templeMusic
   if (!audio) return
@@ -127,20 +146,27 @@ function startTempleMusic() {
   const attempt = audio.play()
   if (attempt && typeof attempt.catch === 'function') {
     attempt
-      .then(() => fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS))
+      .then(() => {
+        if (musicActive && templeMusic === audio) fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS)
+      })
       .catch(() => {
-        const resume = () => {
-          void audio.play().then(() => fadeAudioVolume(audio, TEMPLE_MUSIC_VOLUME, MUSIC_FADE_MS)).catch(() => undefined)
-        }
-        window.addEventListener('pointerdown', resume, { once: true })
-        window.addEventListener('keydown', resume, { once: true })
+        if (!musicActive || templeMusic !== audio) return
+        window.addEventListener('pointerdown', resumeTempleMusic, { once: true })
+        window.addEventListener('keydown', resumeTempleMusic, { once: true })
       })
   }
 }
 
 function stopTempleMusic() {
+  musicActive = false
+  clearMusicResume()
   if (musicFadeRaf) cancelAnimationFrame(musicFadeRaf)
-  templeMusic?.pause()
+  if (templeMusic) {
+    templeMusic.pause()
+    templeMusic.removeAttribute('src')
+    templeMusic.load()
+    templeMusic = null
+  }
 }
 
 function enterHall() {

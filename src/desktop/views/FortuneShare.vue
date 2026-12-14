@@ -108,6 +108,7 @@ onBeforeUnmount(() => {
           :translation="fortune.translation"
           :explanation="fortune.explanation"
           :interpretation="interpretation"
+          :session-id="sessionId"
         />
       </template>
 

@@ -39,7 +39,10 @@ function loadJiaoTemplates() {
     jiaoTemplatesPromise = new GLTFLoader().loadAsync(JIAO_MODEL_URL).then((gltf) => ({
       jiaoOne: gltf.scene.getObjectByName('JiaoOne'),
       jiaoTwo: gltf.scene.getObjectByName('JiaoTwo'),
-    }));
+    })).catch((error) => {
+      jiaoTemplatesPromise = null;
+      throw error;
+    });
   }
   return jiaoTemplatesPromise;
 }
@@ -69,6 +72,7 @@ const REST_Y = -0.2;
   let loopRafId = null;
   let lastRenderTime = 0;
   let modelLoadStarted = false;
+  let modelRetryTimer = null;
   let tossAnimation = null;
 
   // 把模型節點複製成一顆獨立的筊杯：重置成原始網格座標（見上方註解），
@@ -165,6 +169,12 @@ const REST_Y = -0.2;
     }).catch((error) => {
       modelLoadStarted = false;
       console.error('[BwaScene] 筊杯模型載入失敗', error);
+      if (!destroyed && !modelRetryTimer) {
+        modelRetryTimer = setTimeout(() => {
+          modelRetryTimer = null;
+          ensureModelLoaded();
+        }, 3000);
+      }
     });
   }
 
@@ -222,6 +232,7 @@ const REST_Y = -0.2;
   }
 
   function toss(coinA, coinB, onImpact, onSettle) {
+    if (destroyed) return;
     if (!cupA || !cupB) {
       // 理論上不會發生：進到擲筊步驟前使用者已經走完上香／抽籤等流程，
       // 模型早已載入完畢；保留這個保險，避免極端情況下卡住流程。
@@ -314,6 +325,7 @@ const REST_Y = -0.2;
   // 元件化之後需要能主動釋放WebGL context跟事件監聽，避免切走畫面後仍佔用GPU資源）
   function destroy(){
     destroyed = true;
+    if (modelRetryTimer) clearTimeout(modelRetryTimer);
     window.removeEventListener('resize', resize);
     if (loopRafId) cancelAnimationFrame(loopRafId);
     if (renderer) {

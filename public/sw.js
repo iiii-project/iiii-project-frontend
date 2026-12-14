@@ -13,35 +13,37 @@
 
    影片（/videos）也不進快取：檔案大、又常以 206 range 回應，存不進 Cache API，
    交給瀏覽器自己的 HTTP 快取即可。 */
- const VERSION = 'v4'
+const VERSION = 'v6'
 const SHELL_CACHE = `temple-shell-${VERSION}`
 const ASSET_CACHE = `temple-assets-${VERSION}`
 const SHELL_URL = '/index.html'
 
-/* 第一次上線瀏覽就要把該存的都存起來。
-   只靠 runtime 快取的話，js/css 是在 SW 還沒接管前就載完的（註冊發生在 load 之後），
-   等於第一次瀏覽什麼都沒存到，要到第二次上線才有離線能力——實測就是這樣，
-   斷線重開只剩一個空殼。所以這裡在安裝階段照建置產出的資產清單一次抓齊。 */
 const ASSET_MANIFEST_URL = '/asset-manifest.json'
 
 async function precache() {
   const shell = await caches.open(SHELL_CACHE)
-  await shell.addAll([SHELL_URL, '/']).catch(() => undefined)
+  await shell.addAll([SHELL_URL, '/'])
 
-  try {
     const response = await fetch(ASSET_MANIFEST_URL, { cache: 'no-cache' })
-    if (!response.ok) return
+    if (!response.ok) throw new Error('Asset manifest unavailable')
     const manifest = await response.json()
-    const files = Object.values(manifest)
-      .flatMap((entry) => [entry.file, ...(entry.css || [])])
-      .filter(Boolean)
-      .map((file) => `/${String(file).replace(/^\/+/, '')}`)
+    const files = new Set()
+    const visited = new Set()
+    function collect(key) {
+      if (visited.has(key) || !manifest[key]) return
+      visited.add(key)
+      const entry = manifest[key]
+      for (const file of [entry.file, ...(entry.css || []), ...(entry.assets || [])]) {
+        if (file) files.add(`/${String(file).replace(/^\/+/, '')}`)
+      }
+      for (const dependency of entry.imports || []) collect(dependency)
+    }
+    if (!manifest['src/desktop/views/LookupView.vue']) throw new Error('Lookup entry unavailable')
+    for (const [key, entry] of Object.entries(manifest)) {
+      if (entry.isEntry || key === 'src/desktop/views/LookupView.vue' || entry.name === 'jsQR') collect(key)
+    }
     const assets = await caches.open(ASSET_CACHE)
-    // 個別失敗（某支檔案 404）不要讓整包安裝失敗
-    await Promise.allSettled(files.map((file) => assets.add(file)))
-  } catch {
-    // 沒有清單（舊版建置）就退回純 runtime 快取，第二次上線後照樣能離線
-  }
+    for (const file of files) await assets.add(file)
 }
 
 self.addEventListener('install', (event) => {
