@@ -375,7 +375,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
 </script>
 
 <template>
-  <div class="lookup-page" :style="scaleStyle">
+  <div class="lookup-page" :class="{ 'is-result': step === 4 && fortune }" :style="scaleStyle">
     <div class="sky" aria-hidden="true"></div>
     <div class="godlight" aria-hidden="true"></div>
 
@@ -1182,28 +1182,24 @@ onBeforeUnmount(() => scannerEl.value?.stop())
     margin-top: auto;
     padding-top: clamp(12px, 2.6vh, 22px);
   }
-  /* 籤詩那一頁例外：內容本來就可能很長（放大字級更長），
-     整頁不捲的話會直接裁掉籤文，所以讓卡片自己內部捲。 */
-  /* 籤詩永遠在最上面：卡片自己不捲，改成直排三段——
-     上段（籤詩＋收合列）固定、中段（解籤／籤書／摘要）自己捲、下段（動作按鈕）固定。
-     與掃碼分享頁同一套作法（見 FortuneShare.vue 的 .sheet / .reading-block）。 */
+  /* 籤詩那一頁例外：籤詩在最上面，白話、解籤、農民曆接在底下，
+     整頁自然往下捲，不再把解籤關進一個會自己捲的小框。 */
+  .lookup-page.is-result {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .lookup-page.is-result .wrap {
+    flex: none;
+    justify-content: flex-start;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
   .panel.result {
-    flex: 1;
+    flex: none;
     min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    overflow: visible;
   }
-  .panel.result .kicker,
-  .panel.result .paper,
-  .panel.result .paper-toggle { flex: none; }
-  .panel.result .result-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
-  }
+  .panel.result .paper-toggle { display: none; }
   /* 以下每一項都是為了讓「一頁裝完」在 667px 高（iPhone SE）也成立。
      第二步原本需要 665px 而只有 513px，差 152px；大頭是 5 列選項共 365px，
      而每列裡的圖示就佔 44px——所以圖示跟著螢幕高度縮是最有效的一刀。 */
