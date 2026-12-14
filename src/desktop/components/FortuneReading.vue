@@ -130,19 +130,32 @@ onBeforeUnmount(() => observer?.disconnect())
 <style scoped>
 .reading { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
 
-.block { padding: 16px 2px 18px; }
+.block { padding: 22px 2px 24px; }
 .block + .block { border-top: 1px solid rgba(212, 175, 55, 0.3); }
+/* 段落標題置中，底下壓一條短金線，讓每一段的起點一眼就看得出來 */
 .block-title {
-  margin: 0 0 12px;
-  font-size: calc(14px * var(--fs, 1));
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  margin: 0 0 18px;
+  text-align: center;
+  font-size: calc(17px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
   color: var(--jiang-hong-deep, #7a2626);
+}
+.block-title::after {
+  content: '';
+  display: block;
+  width: 52px;
+  height: 2px;
+  margin: 10px auto 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(212, 175, 55, 0), var(--gold, #d4af37), rgba(212, 175, 55, 0));
 }
 .placeholder {
   margin: 0;
-  font-size: calc(13px * var(--fs, 1));
-  color: rgba(91, 70, 53, 0.6);
+  text-align: center;
+  font-size: calc(13.5px * var(--fs, 1));
+  color: rgba(91, 70, 53, 0.66);
 }
 .block-chat :deep(.fortune-chat) { margin-top: 0; }
 
@@ -154,33 +167,39 @@ onBeforeUnmount(() => observer?.disconnect())
 .block :deep(p),
 .block :deep(h4),
 .block :deep(h5) {
-  margin: 0 0 12px;
-  font-size: calc(14.5px * var(--fs, 1));
-  line-height: 2;
-  letter-spacing: 0.03em;
-  color: var(--ink-soft, #5b4635);
+  margin: 0 0 15px;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 2.05;
+  letter-spacing: 0.045em;
+  color: var(--ink, #3a2c22);
 }
 .block :deep(h4),
 .block :deep(h5) {
+  margin-top: 18px;
+  font-size: calc(15.5px * var(--fs, 1));
   color: var(--jiang-hong-deep, #7a2626);
   font-weight: 700;
 }
 .block .soft,
-.block .soft :deep(*) { color: rgba(91, 70, 53, 0.72); }
+.block .soft :deep(*) { color: rgba(58, 44, 34, 0.78); }
+/* 「這支籤怎麼回應你的問題」：底色加框，和前段解說分開 */
 .block .quote {
-  padding-left: 12px;
-  border-left: 2px solid rgba(212, 175, 55, 0.5);
+  padding: 14px 16px;
+  border-left: 3px solid var(--gold, #d4af37);
+  border-radius: 0 10px 10px 0;
+  background: rgba(212, 175, 55, 0.08);
   color: var(--ink, #3a2c22);
 }
+.block .quote :deep(p:last-child) { margin-bottom: 0; }
 .block ul,
 .block :deep(ul),
 .block :deep(ol) { margin: 0 0 12px; padding-left: 1.25em; }
 .block li,
 .block :deep(li) {
-  margin-bottom: 8px;
-  font-size: calc(14.5px * var(--fs, 1));
-  line-height: 1.95;
-  color: var(--ink-soft, #5b4635);
+  margin-bottom: 10px;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 2;
+  color: var(--ink, #3a2c22);
 }
 .block :deep(strong) { color: var(--ink, #3a2c22); font-weight: 700; }
 .block :deep(em) { font-style: normal; color: var(--jiang-hong-deep, #7a2626); }

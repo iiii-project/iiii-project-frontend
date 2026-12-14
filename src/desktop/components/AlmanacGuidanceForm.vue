@@ -165,20 +165,26 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.almanac { color: var(--ink-soft, #5b4635); }
-h3 { margin: 0 0 8px; color: var(--jiang-hong-deep, #7a2626); font-size: 15px; }
-.detected { margin-bottom: 14px; }
-.detected-note { font-size: 13px; line-height: 1.7; opacity: .85; }
-.summary { font-size: 14px; line-height: 1.8; }
+.almanac { color: var(--ink, #3a2c22); text-align: center; }
+h3 {
+  margin: 0 0 10px;
+  color: var(--jiang-hong-deep, #7a2626);
+  font-size: calc(15.5px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.detected { margin-bottom: 18px; }
+.detected-note { font-size: calc(14px * var(--fs, 1)); line-height: 1.95; color: rgba(58, 44, 34, 0.82); }
+.summary { font-size: calc(15px * var(--fs, 1)); line-height: 2; }
 .picks { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.picks li { border: 1px solid #e3d8c9; border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,.5); }
-.picks strong { color: var(--jiang-hong-deep, #7a2626); }
-.pick-lunar { margin-left: 8px; font-size: 12px; opacity: .75; }
-.picks p { margin: 6px 0 0; font-size: 13px; line-height: 1.7; }
-.ask { margin: 16px 0; display: grid; gap: 10px; }
-.ask label { display: grid; gap: 5px; font-size: 13px; }
+.picks li { border: 1px solid #e3d8c9; border-radius: 10px; padding: 12px 14px; background: rgba(255,255,255,.55); }
+.picks strong { color: var(--jiang-hong-deep, #7a2626); font-size: calc(15.5px * var(--fs, 1)); }
+.pick-lunar { margin-left: 8px; font-size: calc(12.5px * var(--fs, 1)); opacity: .8; }
+.picks p { margin: 6px 0 0; font-size: calc(14px * var(--fs, 1)); line-height: 1.9; }
+.ask { margin: 18px auto; display: grid; gap: 10px; max-width: 420px; text-align: left; }
+.ask label { display: grid; gap: 5px; font-size: calc(13.5px * var(--fs, 1)); }
 .ask input { padding: 9px; border: 1px solid #d8cec2; border-radius: 5px; font: inherit; }
-.ask button { justify-self: start; padding: 9px 16px; border: 0; border-radius: 5px; background: var(--jiang-hong, #a63a3a); color: #fff; font: inherit; cursor: pointer; }
+.ask button { justify-self: center; padding: 10px 22px; border: 0; border-radius: 5px; background: var(--jiang-hong, #a63a3a); color: #fff; font: inherit; cursor: pointer; }
 .ask button:disabled { opacity: .6; cursor: wait; }
 .calendar { margin-top: 6px; }
 .month + .month { margin-top: 8px; }
@@ -188,18 +194,18 @@ h3 { margin: 0 0 8px; color: var(--jiang-hong-deep, #7a2626); font-size: 15px; }
   background: rgba(255,255,255,.55); color: inherit; font: inherit; cursor: pointer;
 }
 .month-days { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-.month-days li { border: 1px solid #e8dfd2; border-radius: 10px; padding: 9px 10px; background: rgba(255,255,255,.45); }
+.month-days li { border: 1px solid #e8dfd2; border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,.45); text-align: left; }
 .month-days li.picked { border-color: var(--jiang-hong, #a63a3a); background: rgba(166,58,58,.08); }
 .day-head { display: flex; align-items: baseline; gap: 8px; }
-.day-num { font-size: 20px; font-weight: 600; color: var(--jiang-hong-deep, #7a2626); }
-.day-lunar { font-size: 12px; opacity: .8; }
+.day-num { font-size: calc(21px * var(--fs, 1)); font-weight: 700; color: var(--jiang-hong-deep, #7a2626); }
+.day-lunar { font-size: calc(12.5px * var(--fs, 1)); opacity: .85; }
 .day-tag { margin-left: auto; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--jiang-hong, #a63a3a); color: #fff; }
-.day-lunar-full { margin: 4px 0 6px; font-size: 11.5px; opacity: .7; }
-.yi, .ji { margin: 2px 0; font-size: 12px; line-height: 1.6; }
+.day-lunar-full { margin: 4px 0 7px; font-size: calc(12px * var(--fs, 1)); opacity: .75; }
+.yi, .ji { margin: 3px 0; font-size: calc(13px * var(--fs, 1)); line-height: 1.8; }
 .yi b, .ji b { margin-right: 6px; padding: 0 5px; border-radius: 4px; color: #fff; font-weight: 500; }
 .yi b { background: #4f7a4a; }
 .ji b { background: #9a4b4b; }
-.source-note { margin-top: 10px; font-size: 12px; opacity: .8; }
+.source-note { margin-top: 12px; font-size: calc(12.5px * var(--fs, 1)); opacity: .8; }
 .error { color: #a32626; }
 @media (max-width: 480px) {
   .month-days { grid-template-columns: 1fr; }
