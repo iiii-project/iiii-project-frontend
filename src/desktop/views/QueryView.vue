@@ -75,7 +75,7 @@ function dayFor(date: string) {
           <p v-if="loading" class="status" role="status">正在比對農民曆，請稍候…</p>
           <section v-if="result" class="results" aria-live="polite">
             <p v-if="result.matched_topics.length" class="topics">查詢事項：{{ result.matched_topics.map(topic => topic.topic).join('、') }}</p>
-            <p class="summary">{{ result.summary }}</p>
+            <p class="summary">{{ result.answer || result.summary }}</p>
             <ul v-if="result.recommendations.length" class="picks">
               <li v-for="item in result.recommendations" :key="item.date">
                 <strong>{{ item.date }}</strong>

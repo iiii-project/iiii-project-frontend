@@ -123,7 +123,7 @@ onMounted(async () => {
     </section>
 
     <section v-if="guidance" class="result">
-      <p class="summary">{{ guidance.summary }}</p>
+      <p class="summary">{{ guidance.answer || guidance.summary }}</p>
       <ul v-if="guidance.recommendations.length" class="picks">
         <li v-for="item in guidance.recommendations" :key="item.date">
           <strong>{{ item.date }}</strong>

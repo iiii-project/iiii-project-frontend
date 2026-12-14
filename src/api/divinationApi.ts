@@ -112,6 +112,7 @@ export interface AlmanacGuidance {
   almanac_source: string
   matched_topics: AlmanacTopic[]
   summary: string
+  answer: string
   recommendations: { date: string; reason: string }[]
 }
 
