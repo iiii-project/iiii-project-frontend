@@ -100,31 +100,38 @@ export function renderTemplate() {
     <div id="qian-tong-zone">
       <div id="shake-progress-ring"></div>
       <div id="qian-tong">
-        <svg viewBox="0 0 200 340" xmlns="http://www.w3.org/2000/svg">
+        <svg viewBox="0 0 200 360" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f2e2b3"/><stop offset="45%" stop-color="#d4af37"/><stop offset="100%" stop-color="#8a6a24"/></linearGradient>
             <linearGradient id="lacquerGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#3a1216"/><stop offset="38%" stop-color="#8a2b32"/><stop offset="52%" stop-color="#7a2229"/><stop offset="100%" stop-color="#2c0e11"/></linearGradient>
             <linearGradient id="bambooGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#f0dca0"/><stop offset="50%" stop-color="#c99a5f"/><stop offset="100%" stop-color="#8a5a30"/></linearGradient>
           </defs>
-          <g opacity="0.9">
-            <path d="M100,304 C96,318 96,330 100,344" stroke="#8a2b32" stroke-width="3" fill="none"/>
-            <path d="M92,306 L92,338 M100,308 L100,344 M108,306 L108,338" stroke="#7a2229" stroke-width="2.5" stroke-linecap="round"/>
-            <circle cx="100" cy="304" r="6" fill="url(#goldGrad)"/>
+          <!-- 流蘇：原本是幾條長短不一又被 viewBox 下緣切斷的細線，改成結+收口的穗 -->
+          <g opacity="0.92">
+            <path d="M100,300 L100,312" stroke="#8a2b32" stroke-width="3" stroke-linecap="round" fill="none"/>
+            <path d="M86,316 C86,310 114,310 114,316 L108,344 C104,350 96,350 92,344 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.45)" stroke-width="1"/>
+            <path d="M93,320 L92,340 M100,320 L100,342 M107,320 L108,340" stroke="rgba(0,0,0,0.3)" stroke-width="1.6" stroke-linecap="round"/>
+            <ellipse cx="100" cy="314" rx="15" ry="5" fill="url(#goldGrad)"/>
+            <circle cx="100" cy="305" r="6" fill="url(#goldGrad)"/>
           </g>
-          <ellipse cx="100" cy="300" rx="66" ry="13" fill="url(#lacquerGrad)" stroke="var(--gold)" stroke-width="1.5"/>
-          <ellipse cx="100" cy="296" rx="58" ry="10" fill="none" stroke="url(#goldGrad)" stroke-width="1.5" opacity="0.8"/>
-          <path d="M38,96 C38,78 162,78 162,96 L167,288 C167,302 33,302 33,288 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.55)" stroke-width="1.5"/>
-          <ellipse cx="100" cy="152" rx="61" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
-          <ellipse cx="100" cy="232" rx="63" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
-          <text x="100" y="196" text-anchor="middle" font-size="26" fill="url(#goldGrad)" opacity="0.5" font-family="'Noto Serif TC', serif">籤</text>
-          <ellipse cx="100" cy="96" rx="62" ry="14" fill="url(#goldGrad)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
-          <ellipse cx="100" cy="94" rx="52" ry="10" fill="#241a12"/>
+          <ellipse cx="100" cy="300" rx="70" ry="14" fill="url(#lacquerGrad)" stroke="url(#goldGrad)" stroke-width="1.5"/>
+          <ellipse cx="100" cy="295" rx="60" ry="10" fill="none" stroke="url(#goldGrad)" stroke-width="1.5" opacity="0.8"/>
+          <!-- 筒身底部的弧度加深並壓進底座，避免筒身與底座之間出現硬切的縫 -->
+          <path d="M36,98 C36,80 164,80 164,98 L169,286 C169,301 31,301 31,286 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.55)" stroke-width="1.5"/>
+          <ellipse cx="100" cy="154" rx="60" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
+          <ellipse cx="100" cy="234" rx="63" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
+          <text x="100" y="198" text-anchor="middle" font-size="26" fill="url(#goldGrad)" opacity="0.5" font-family="'Noto Serif TC', serif">籤</text>
+          <!-- 筒口：金緣要比內口大一圈才看得出是筒口，原本兩個橢圓幾乎同寬，只剩一個黑洞 -->
+          <ellipse cx="100" cy="98" rx="67" ry="16" fill="url(#goldGrad)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+          <ellipse cx="100" cy="99" rx="55" ry="11" fill="#241a12"/>
+          <ellipse cx="100" cy="97" rx="55" ry="11" fill="none" stroke="url(#goldGrad)" stroke-width="1.2" opacity="0.55"/>
+          <!-- 籤條下端收進內口範圍內，看起來才是插在筒裡而不是貼在筒口上 -->
           <g id="sticks">
-            <g class="stick" data-idx="0" data-cx="73.5"><rect x="70" y="8" width="7" height="92" rx="3" fill="url(#bambooGrad)" transform="rotate(-9 70 100)"/><circle cx="73.5" cy="10" r="4" fill="var(--gold)"/></g>
-            <g class="stick" data-idx="1" data-cx="87.5"><rect x="84" y="0" width="7" height="98" rx="3" fill="url(#bambooGrad)" transform="rotate(-3 84 98)"/><circle cx="87.5" cy="2" r="4" fill="#c94b40"/></g>
-            <g class="stick" data-idx="2" data-cx="103.5"><rect x="100" y="4" width="7" height="94" rx="3" fill="url(#bambooGrad)" transform="rotate(4 100 98)"/><circle cx="103.5" cy="6" r="4" fill="var(--gold)"/></g>
-            <g class="stick" data-idx="3" data-cx="119.5"><rect x="116" y="10" width="7" height="90" rx="3" fill="url(#bambooGrad)" transform="rotate(10 116 100)"/><circle cx="119.5" cy="12" r="4" fill="#c94b40"/></g>
-            <g class="stick" data-idx="4" data-cx="131.5"><rect x="128" y="18" width="7" height="82" rx="3" fill="url(#bambooGrad)" transform="rotate(15 128 100)"/><circle cx="131.5" cy="20" r="4" fill="var(--gold)"/></g>
+            <g class="stick" data-idx="0" data-cx="73.5"><rect x="70" y="8" width="7" height="96" rx="3" fill="url(#bambooGrad)" transform="rotate(-9 70 104)"/><circle cx="73.5" cy="10" r="4" fill="url(#goldGrad)"/></g>
+            <g class="stick" data-idx="1" data-cx="87.5"><rect x="84" y="0" width="7" height="104" rx="3" fill="url(#bambooGrad)" transform="rotate(-3 84 104)"/><circle cx="87.5" cy="2" r="4" fill="#c94b40"/></g>
+            <g class="stick" data-idx="2" data-cx="103.5"><rect x="100" y="4" width="7" height="100" rx="3" fill="url(#bambooGrad)" transform="rotate(4 100 104)"/><circle cx="103.5" cy="6" r="4" fill="url(#goldGrad)"/></g>
+            <g class="stick" data-idx="3" data-cx="119.5"><rect x="116" y="10" width="7" height="94" rx="3" fill="url(#bambooGrad)" transform="rotate(10 116 104)"/><circle cx="119.5" cy="12" r="4" fill="#c94b40"/></g>
+            <g class="stick" data-idx="4" data-cx="131.5"><rect x="128" y="18" width="7" height="86" rx="3" fill="url(#bambooGrad)" transform="rotate(15 128 104)"/><circle cx="131.5" cy="20" r="4" fill="url(#goldGrad)"/></g>
           </g>
         </svg>
       </div>
