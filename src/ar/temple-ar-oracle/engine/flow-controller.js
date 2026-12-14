@@ -390,8 +390,7 @@ export function createFlowController({
         steps: handsMode
           ? [
               { icon: "pray", title: "雙手進入鏡頭", text: "站在鏡頭前，讓雙手完整出現在畫面中。" },
-              { icon: "hold", title: "合十停留", text: "雙手合十停住約 2 秒，畫面會顯示進度。" },
-              { icon: "shake", title: "心中默念", text: "默念你要請示的問題，進度滿了就進入抽籤。" },
+              { icon: "hold", title: "雙手合十", text: "雙手合十，心中默念你要請示的問題。" },
             ]
           : [
               { icon: "pray", title: "雙手合十", text: "雙手合十，靜心調整呼吸。" },
@@ -415,11 +414,10 @@ export function createFlowController({
       if (handsMode) {
         return {
           title: "祈　願　抽　籤",
-          lede: "第二步：對著籤筒搖籤，再把籤條捏出來。",
+          lede: "第二步：雙手搖動籤筒。",
           action: "開 始 抽 籤",
           steps: [
-            { icon: "shake", title: "握拳搖籤", text: "對著籤筒握拳，上下搖晃 2～3 秒。" },
-            { icon: "pinch", title: "捏合抽出", text: "食指與拇指捏住發光的籤條，向上提起。" },
+            { icon: "shake", title: "雙手搖動籤筒", text: "雙手同時進入鏡頭，像搖籤筒一樣搖動，籤條會自動抽出。" },
           ],
         };
       }
@@ -439,9 +437,7 @@ export function createFlowController({
           lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
           action: "開 始 擲 筊",
           steps: [
-            { icon: "hold", title: "捧筊跟隨", text: "單手微握，筊杯會浮起並跟著你的手移動。" },
-            { icon: "toss", title: "張手拋擲", text: "瞬間張開手掌並向下一送，擲出筊杯。" },
-            { icon: "pray", title: "聖筊成立", text: "擲出聖筊即完成請示；其他結果會重新抽籤。" },
+            { icon: "toss", title: "雙手捧筊向上拋", text: "雙手捧住筊杯，向上拋出即可完成擲筊。" },
           ],
         };
       }
@@ -553,7 +549,7 @@ export function createFlowController({
              ? "拿起手機，上下搖動三次即可抽籤"
              : useMobileShake
                ? "未開啟動作感測，可直接抽籤。"
-               : "請讓雙手同時進入畫面，開始搖籤";
+                 : "請雙手搖動籤筒";
       // 手機正常流程只透過搖動抽籤；僅在感測器不可用時才顯示直接抽籤備援。
       els.btnManualDraw.classList.toggle(
         "hidden",
@@ -736,7 +732,7 @@ export function createFlowController({
       );
     } catch (error) {
       state.bwaTossing = false;
-      els.bwaHint.textContent = "請讓雙手同時進入畫面即可擲筊";
+      els.bwaHint.textContent = "請雙手捧住筊杯，向上拋出";
       emit("toast", { message: error.message || "無法完成擲筊，請再試一次" });
     }
   }
@@ -855,7 +851,7 @@ export function createFlowController({
         els.bwaResultPanel.classList.add("hidden");
         resetBwaVisual();
         gestureEngine.lockBwaUntilHandsLeave();
-        els.bwaHint.textContent = "請讓雙手同時進入畫面即可擲筊";
+        els.bwaHint.textContent = "請雙手捧住筊杯，向上拋出";
         state.bwaTossing = false;
       }, 2200);
     } else {

@@ -688,9 +688,8 @@ function restart() {
         <p class="lede">請在全螢幕畫面中完成合十、搖籤與擲筊。</p>
       </section>
 
-      <!-- 步驟五：籤詩與解籤。
-           籤詩自己一欄（逐字落下），白話與解籤收進右欄的分頁——
-           解籤動輒好幾百字，全部貼成一長條沒有人會讀完。 -->
+      <!-- 步驟五：籤詩與解籤。籤詩在最上面，底下依序是白話、神明指點、
+           農民曆與問金鶴，使用者一路往下滑就能讀完。 -->
       <section v-else class="panel result" :style="scaleStyle">
         <p class="kicker">第 五 步 · 神 明 回 應</p>
         <p v-if="isOffline" class="ar-notice offline">
@@ -698,7 +697,7 @@ function restart() {
         </p>
 
         <div class="result-grid">
-          <!-- 左：這支籤本身 -->
+          <!-- 上：這支籤本身 -->
           <div v-if="fortune" class="fortune-paper">
             <FortunePoem
               variant="paper"
@@ -708,7 +707,7 @@ function restart() {
             />
           </div>
 
-          <!-- 右：讀的部分 -->
+          <!-- 下：讀的部分 -->
           <div class="result-side">
             <FortuneReading
               :translation="fortune?.explain"
@@ -1317,15 +1316,15 @@ body.ar-ritual-open { overflow: hidden; }
 .ar-notice.offline { background: rgba(166, 58, 58, 0.1); border-color: rgba(166, 58, 58, 0.3); }
 
 /* ── 籤詩與解籤 ──
-   看籤這一步比前面幾步寬：左邊掛籤紙、右邊讀解籤，兩欄並排才不會變成
-   要一直往下捲的長條。 */
+   籤紙放最上面，解籤內容接在底下，整頁只有一條閱讀動線。 */
 .panel.result { max-width: none; }
 .result-grid {
   display: grid;
-  grid-template-columns: minmax(280px, 0.86fr) minmax(0, 1.14fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
-  margin-top: 18px;
+  margin: 18px auto 0;
+  max-width: 860px;
 }
 /* 籤紙：像掛起來的一張紙 */
 .fortune-paper {

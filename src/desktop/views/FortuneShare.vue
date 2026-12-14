@@ -206,7 +206,7 @@ body.fortune-share-open {
   max-width: 560px;
   margin: 0 auto;
   padding: calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom));
-  /* 一個畫面就是一支籤：超出的部分不准溢到畫面外（要看的長文在 .pane 裡捲） */
+  /* 一個畫面就是一支籤：超出的部分不准溢到畫面外（要看的長文在 .reading 裡捲） */
   overflow: hidden;
   opacity: 0;
   transform: translateY(18px);
@@ -275,7 +275,7 @@ body.fortune-share-open {
   flex-direction: column;
   margin-top: 14px;
 }
-.reading-block :deep(.pane) {
+.reading-block :deep(.reading) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -340,7 +340,7 @@ body.fortune-share-open {
     min-height: 100dvh;
     padding: calc(34px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));
   }
-  .reading-block :deep(.pane) { overflow: visible; }
+  .reading-block :deep(.reading) { overflow: visible; }
   /* 桌機沒有一頁不捲動的限制，籤紙不必收起 */
   .paper-toggle { display: none; }
   .foot { margin-top: 26px; }

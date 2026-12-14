@@ -28,7 +28,8 @@
   // ---- 合十默念狀態 ----
   // pausedAt：合十判定短暫失敗時的暫停起點（見 handleIncenseGesture 的寬限期機制），
   // 不是 0 就代表目前正處於「暫停中，還沒真的歸零」的狀態。
-  const incense = { active:false, startTime:0, pausedAt:0, visualX:0.5, visualY:0.62, visualTilt:0 };
+  // locked：起手動作一旦成立就不再依賴手部持續入鏡，後續只跑動畫與進度。
+  const incense = { active:false, locked:false, startTime:0, pausedAt:0, visualX:0.5, visualY:0.62, visualTilt:0 };
 
   // ---- 捧筊 / 拋擲 狀態 ----
   const cup = {
@@ -200,11 +201,18 @@
       return;
     }
 
-     if (!hasHand){
-       hideFingertipUI(); hideFistIndicator();
-       if (state.current === 'draw' && state.drawSubState === 'shake') resetShakeProgress();
-       if (state.current === 'bwa') cup.twoHandsSeen = false;
-       return;
+    /* 搖籤一旦起手就鎖定：使用者把手放下、或 MediaPipe 中途漏偵測，
+       動畫都要照樣跑完，不會倒退回「請雙手入鏡」。 */
+    if (state.current === 'draw' && state.drawSubState === 'shake' && shake.active){
+      hideFingertipUI(); hideFistIndicator();
+      handleTwoHandsDetected();
+      return;
+    }
+
+    if (!hasHand){
+      hideFingertipUI(); hideFistIndicator();
+      if (state.current === 'bwa') cup.twoHandsSeen = false;
+      return;
     }
 
     const handLandmarks = results.multiHandLandmarks.map((landmarks) =>
@@ -225,11 +233,10 @@
            if (handLandmarks.length >= CONFIG.DRAW_REQUIRED_HANDS){
              handleTwoHandsDetected();
            } else {
-             resetShakeProgress();
-             els.drawHint.textContent = '請讓雙手同時進入畫面，開始搖籤';
+             els.drawHint.textContent = '請雙手搖動籤筒';
            }
         }
-         // 偵測到雙手後持續 2 秒搖籤，完成後由程式自動抽出籤條。
+         // 偵測到雙手起手搖籤後即鎖定，播完搖籤動畫就自動抽出籤條。
         return;
      } else {
        hideFingertipUI(); hideFistIndicator();
@@ -305,7 +312,12 @@
 
      if (centerPt) updateIncenseFollow(centerPt);
 
-    if (isClose){
+    // 合十只認起手那一下，之後雙手就算離開畫面也讓默念進度跑完。
+    if (isClose) incense.locked = true;
+    // 鎖定後不要再跳回「請雙手合十」，只留進度，免得看起來像偵測失敗。
+    if (incense.locked) statusText = '';
+
+    if (isClose || incense.locked){
       // 只要重新判定為合十，就取消任何還在倒數的寬限期，視為進度沒中斷過。
       incense.pausedAt = 0;
       if (!incense.active){ incense.active = true; incense.startTime = now; els.incenseRing.classList.add('on'); }
@@ -318,25 +330,10 @@
       return;
     }
 
-    /* 判定為「未合十」的這一格：如果進度正在累積中，先給一段寬限期
-       （CONFIG.INCENSE_RESET_GRACE_MS），寬限期內只更新提示文字、
-       維持目前的進度顯示，不立刻歸零——交疊瞬間漏偵測一兩格是常態，
-       真的放開雙手才需要重來。 */
-    if (incense.active){
-      if (!incense.pausedAt) incense.pausedAt = now;
-      if (now - incense.pausedAt < CONFIG.INCENSE_RESET_GRACE_MS){
-        els.incenseHint.textContent = statusText;
-        return;
-      }
-      incense.active = false;
-      incense.pausedAt = 0;
-      els.incenseRing.classList.remove('on'); els.incenseRing.style.setProperty('--p',0);
-      els.incenseHint.classList.remove('sensing'); els.incenseStick.classList.remove('sensing');
-    }
     els.incenseHint.textContent = statusText;
   }
   function resetIncenseProgress(){
-    incense.active = false; incense.pausedAt = 0;
+    incense.active = false; incense.locked = false; incense.pausedAt = 0;
     resetIncenseFollow();
     els.incenseRing.classList.remove('on'); els.incenseRing.style.setProperty('--p',0);
     els.incenseHint.classList.remove('sensing'); els.incenseStick.classList.remove('sensing');
@@ -366,7 +363,7 @@
     shake.startedAt = 0;
     els.qianTongZone.classList.remove('shaking'); els.sticksGroup.classList.remove('is-shaking'); els.shakeRing.classList.remove('on');
     els.shakeRing.style.setProperty('--p', 0);
-    els.drawHint.textContent = '請讓雙手同時進入畫面，開始搖籤';
+    els.drawHint.textContent = '請雙手搖動籤筒';
   }
   function completeShakeStage(){
     shake.completed = true;
@@ -393,7 +390,7 @@
     els.qianStick.classList.add('hidden');
     els.qianStick.classList.remove('auto-draw', 'punch');
     els.qianStick.style.transform = 'translate(-50%, 0)';
-    els.drawHint.textContent = '請讓雙手同時進入畫面，開始搖籤';
+    els.drawHint.textContent = '請雙手搖動籤筒';
   }
 
   // ============================================================
@@ -410,13 +407,13 @@
 
     if (hands.length < 2){
       cup.twoHandsSeen = false;
-      els.bwaHint.textContent = '請讓雙手同時進入畫面即可擲筊';
+      els.bwaHint.textContent = '請雙手捧住筊杯，向上拋出';
       return;
     }
 
     if (cup.twoHandsSeen) return;
     cup.twoHandsSeen = true;
-    els.bwaHint.textContent = '已偵測到雙手，擲筊中…';
+    els.bwaHint.textContent = '筊杯拋出中…';
     callbacks.tossBwa(window.innerWidth / 2, window.innerHeight / 2, 0, 0);
   }
 
