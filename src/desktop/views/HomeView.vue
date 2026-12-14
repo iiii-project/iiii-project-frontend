@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
       
       <div class="actions">
         <button class="btn btn-primary" type="button" @click="enterHall()">入 殿 求 籤</button>
-        <button class="btn btn-ghost" type="button" @click="go('/query')">查詢 查籤／查農民曆</button>
+        <button class="btn btn-ghost" type="button" @click="go('/query')">查籤／查農民曆</button>
       </div>
       <div class="tutorial-link">
         <button class="link-btn" type="button" @click="openTutorial">

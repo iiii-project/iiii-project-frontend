@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import {
   getAlmanacCalendar,
@@ -10,7 +10,7 @@ import {
 } from '@/api/divinationApi'
 import { toUserMessage } from '@/api/client'
 
-const props = defineProps<{ sessionId: string }>()
+const props = defineProps<{ sessionId: string; guidanceReady: boolean }>()
 
 const calendar = ref<AlmanacCalendar | null>(null)
 const guidance = ref<AlmanacGuidance | null>(null)
@@ -85,10 +85,15 @@ async function loadGuidance(asked?: string) {
 }
 
 function submit() {
+  if (!props.guidanceReady) return
   const asked = question.value.trim()
   if (asked.length < 2) { guidanceError.value = '請輸入至少 2 個字的問事項目。'; return }
   void loadGuidance(asked)
 }
+
+watch([calendar, () => props.guidanceReady], ([data, ready]) => {
+  if (ready && data?.matched_topics.length && !guidance.value && !guidanceLoading.value) void loadGuidance()
+})
 
 onMounted(async () => {
   try {
@@ -98,8 +103,6 @@ onMounted(async () => {
     calendarError.value = errorMessage(cause)
     return
   }
-  // 問事內容命中農民曆記載的事項時，不必再填表單，直接查未來 90 天適合的日子。
-  if (calendar.value.matched_topics.length) void loadGuidance()
 })
 </script>
 
@@ -136,7 +139,7 @@ onMounted(async () => {
         想另外擇日的事情
         <input v-model="question" minlength="2" maxlength="300" placeholder="例如：搬家、開市、簽約" />
       </label>
-      <button type="submit" :disabled="guidanceLoading">{{ guidanceLoading ? '正在參考農民曆…' : '查看適合日期' }}</button>
+      <button type="submit" :disabled="guidanceLoading || !guidanceReady">{{ guidanceLoading ? '正在參考農民曆…' : !guidanceReady ? '等待解籤完成…' : '查看適合日期' }}</button>
     </form>
 
     <section v-if="days.length" class="calendar">

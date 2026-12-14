@@ -2,8 +2,7 @@
 /* 白話、神明指點、農民曆、問金鶴——同一頁由上往下排，使用者一路往下滑即可。
    原本是分頁切換，讀者得自己發現還有別的標籤；改成單頁長捲，順序固定為
    白話 → 神明指點 → 可以這樣做 → 農民曆 → 帶走 → 問金鶴。
-   農民曆與對話兩段會各自發出請求（擇日要呼叫 LLM、對話要開 WebSocket），
-   所以不在頁面載入時就掛載，而是捲到該段才掛上去。 */
+   問金鶴會開 WebSocket，捲到該段才掛載。 */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownText from '@/components/MarkdownText.vue'
 import FortuneChat from '@/desktop/components/FortuneChat.vue'
@@ -40,20 +39,18 @@ const hasReading = computed(() =>
   Boolean(props.pending || props.interpretation?.overall_meaning || props.interpretation?.relation_to_question)
 )
 const hasActions = computed(() => Boolean(props.interpretation?.suggested_actions?.length))
-const hasAlmanac = computed(() => Boolean(props.sessionId && props.interpretation && !props.interpretation.offline))
+const hasAlmanac = computed(() => Boolean(props.sessionId && !props.interpretation?.offline))
 const hasTakeaway = computed(() => Boolean(props.shareUrl || props.offlineHint))
 const hasChat = computed(() => props.chatContext != null)
 const hasAny = computed(
   () => hasPlain.value || hasReading.value || hasActions.value || hasAlmanac.value || hasTakeaway.value || hasChat.value
 )
 
-const almanacMounted = ref(false)
 const chatMounted = ref(false)
-const almanacSlot = ref<HTMLElement | null>(null)
 const chatSlot = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 
-function watchSlot(el: HTMLElement | null, mounted: typeof almanacMounted) {
+function watchSlot(el: HTMLElement | null, mounted: typeof chatMounted) {
   if (!el) return
   if (typeof IntersectionObserver === 'undefined') { mounted.value = true; return }
   if (!observer) {
@@ -61,7 +58,6 @@ function watchSlot(el: HTMLElement | null, mounted: typeof almanacMounted) {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         const target = entry.target as HTMLElement
-        if (target === almanacSlot.value) almanacMounted.value = true
         if (target === chatSlot.value) chatMounted.value = true
         observer?.unobserve(target)
       }
@@ -70,7 +66,6 @@ function watchSlot(el: HTMLElement | null, mounted: typeof almanacMounted) {
   observer.observe(el)
 }
 
-watch(almanacSlot, el => watchSlot(el, almanacMounted))
 watch(chatSlot, el => watchSlot(el, chatMounted))
 onBeforeUnmount(() => observer?.disconnect())
 </script>
@@ -102,10 +97,9 @@ onBeforeUnmount(() => observer?.disconnect())
       </ul>
     </article>
 
-    <article v-if="hasAlmanac" ref="almanacSlot" class="block">
+    <article v-if="hasAlmanac" class="block">
       <h3 class="block-title">農 民 曆</h3>
-      <AlmanacGuidanceForm v-if="almanacMounted" :session-id="props.sessionId!" />
-      <p v-else class="placeholder">農民曆載入中…</p>
+      <AlmanacGuidanceForm :key="props.sessionId!" :session-id="props.sessionId!" :guidance-ready="Boolean(props.interpretation && !props.pending)" />
     </article>
 
     <article v-if="hasTakeaway" class="block">
