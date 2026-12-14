@@ -358,7 +358,7 @@ class TempleArOracle extends HTMLElement {
         requestedMode,
         startCamera: () => this._startCamera(),
         motionAccessGranted: options.motionAccessGranted,
-        beforeRitual: options.beforeRitual,
+
       });
     } catch (error) {
       this._started = false;

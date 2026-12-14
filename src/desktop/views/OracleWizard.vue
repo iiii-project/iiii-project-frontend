@@ -11,7 +11,11 @@ import FortunePoem from '@/desktop/components/FortunePoem.vue'
 import FortuneReading from '@/desktop/components/FortuneReading.vue'
 // 註冊 <temple-ar-oracle>（插香 → 搖籤 → 擲筊 的 AR 引擎）
 import '@/ar/temple-ar-oracle/index.js'
-
+// AR 引擎目前維持 JavaScript 模組，這兩個匯出只負責啟動資源預載入。
+// @ts-ignore -- JavaScript AR 模組沒有另外維護 declaration file
+import { preloadBwaModel } from '@/ar/temple-ar-oracle/engine/bwa-scene.js'
+// @ts-ignore -- JavaScript AR 模組沒有另外維護 declaration file
+import { preloadVideoAsset } from '@/ar/temple-ar-oracle/engine/flow-controller.js'
 // @ts-ignore 純 JS 模組，沒有型別宣告
 import { isMobileDevice } from '@/ar/temple-ar-oracle/engine/mobile-shake.js'
 import { sendWhenReady } from '@/live2d/websocketService'
@@ -70,13 +74,14 @@ interface ArInterpretation {
   offline?: boolean
 }
 interface TempleArOracleEl extends HTMLElement {
-  start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean; beforeRitual?: () => Promise<void> }): Promise<void>
+  start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean }): Promise<void>
   prepareCamera(): Promise<void>
   destroy(): void
 }
 
 const arEl = ref<TempleArOracleEl | null>(null)
 const cameraWarmup = ref(false)
+const cameraWarmupStarted = ref(false)
 // 手機預設用搖手機抽籤，全程不開鏡頭；桌機維持鏡頭手勢流程。
 const isPhone = isMobileDevice()
 const arNotice = ref('')
@@ -84,9 +89,6 @@ const isOffline = ref(false)
 const fortune = ref<ArFortune | null>(null)
 const interpretation = ref<ArInterpretation | null>(null)
 const almanacSessionId = ref<string | null>(null)
-const showRitualTutorial = ref(false)
-const tutorialBeforeRitual = ref(false)
-let resumeRitualTutorial: (() => void) | null = null
 
 // Live2D 小夥伴現在是掛在 App.vue 的全站浮動元件（見 Live2DCompanionWidget.vue），
 // 這裡只留籤詩相關的記憶邏輯，開合狀態改由 live2dCompanionStore 全域管理。
@@ -132,48 +134,23 @@ const {
 })
 
 onMounted(() => {
+  // 儀式頁一進入就先準備後面會用到的筊杯模型與影片，避免抽籤完成後
+  // 才第一次下載／解析資源，造成切到擲筊場景時卡頓。
+  void preloadBwaModel().catch((error: unknown) => {
+    console.warn('[OracleWizard] 筊杯模型預載入失敗，稍後將再次嘗試', error)
+  })
+  ;['/videos/dragon.mp4', '/videos/oracle-transition.mov', '/videos/tutorial.mp4']
+    .forEach((src) => preloadVideoAsset(src))
 
   // 雲霧散盡後把整層移除，之後就不再佔用繪圖資源
   mistTimer = window.setTimeout(() => (showEnterMist.value = false), 900)
-  window.addEventListener('keydown', onRitualTutorialKeydown)
 })
 
 onBeforeUnmount(() => {
   if (mistTimer) window.clearTimeout(mistTimer)
-  window.removeEventListener('keydown', onRitualTutorialKeydown)
   setBodyLock(false)
   unbindAr()
 })
-
-function openRitualTutorial() {
-  tutorialBeforeRitual.value = false
-  showRitualTutorial.value = true
-}
-
-function closeRitualTutorial() {
-  if (tutorialBeforeRitual.value) return
-  showRitualTutorial.value = false
-}
-
-function waitForRitualTutorial() {
-  tutorialBeforeRitual.value = true
-  showRitualTutorial.value = true
-  return new Promise<void>((resolve) => {
-    resumeRitualTutorial = resolve
-  })
-}
-
-function continueToRitual() {
-  showRitualTutorial.value = false
-  tutorialBeforeRitual.value = false
-  const resume = resumeRitualTutorial
-  resumeRitualTutorial = null
-  resume?.()
-}
-
-function onRitualTutorialKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showRitualTutorial.value && !tutorialBeforeRitual.value) closeRitualTutorial()
-}
 
 function goStep(next: number) {
   errorMessage.value = ''
@@ -183,6 +160,28 @@ function goStep(next: number) {
 function chooseCategory(value: Category) {
   errorMessage.value = ''
   category.value = value
+  warmupCamera()
+}
+
+function warmupCamera() {
+  if (cameraWarmupStarted.value) return
+  cameraWarmupStarted.value = true
+  cameraWarmup.value = true
+  // 手機只掛載 AR 元件（之後要顯示搖籤畫面），不預熱鏡頭，避免跳出鏡頭權限。
+  if (isPhone) return
+  void nextTick().then(async () => {
+    const el = arEl.value
+    if (!el) {
+      cameraWarmupStarted.value = false
+      return
+    }
+    try {
+      await el.prepareCamera()
+    } catch {
+      // 真正開始求籤時仍會再次嘗試，失敗後由 AR 引擎提供備援模式。
+      cameraWarmupStarted.value = false
+    }
+  })
 }
 
 // 不打字也能繼續：沒寫就以所選方向請示
@@ -350,6 +349,7 @@ watch(
 )
 
 function guideRitualStage(text: string) {
+  // 手機不顯示 Live2D 角色，沒有人會播這段語音
   if (ritualDismissed || isPhone) return
   companionStore.open()
   sendWhenReady({ type: 'speak-text', text })
@@ -373,6 +373,7 @@ function onArInputModeResolved(event: Event) {
   if (mode === 'camera') {
     guideRitualStage('接下來要把雙手合十，誠心地說出你是誰，然後在心裡祈福拜拜。')
   } else {
+    // motion／manual 都會跳過燒香，直接進抽籤
     guideRitualStage(drawInstruction(mode))
   }
 }
@@ -409,6 +410,7 @@ function unbindAr() {
     try { el.destroy() } catch { /* 元件可能已卸載 */ }
   }
   cameraWarmup.value = false
+  cameraWarmupStarted.value = false
 }
 
 // 收集完成 → 進入 AR 儀式
@@ -455,8 +457,7 @@ async function submit(requestedMode: RequestedInputMode = 'camera') {
          question: askedQuestion.value,
          category: chosen.value?.arLabel ?? '綜合運勢',
          inputMode: requestedMode,
-         motionAccessGranted,
-         beforeRitual: waitForRitualTutorial
+         motionAccessGranted
        })
     } catch (error) {
       // 引擎本身已對後端錯誤做離線降級，這裡只處理連引擎都起不來的情況
@@ -548,7 +549,6 @@ function restart() {
           <i>{{ index + 1 }}</i><span>{{ name }}</span>
         </li>
       </ol>
-      <button v-if="step !== 4" class="tutorial-help" type="button" title="操作說明" aria-label="操作說明" @click="openRitualTutorial">?</button>
     </header>
 
     <main class="oracle-main" :class="{ wide: step === 5 }">
@@ -779,47 +779,8 @@ function restart() {
       <div v-if="cameraWarmup" :class="step === 4 ? 'ar-fullscreen' : 'ar-prewarm'">
         <temple-ar-oracle ref="arEl" api-base="/api/v1" transition-src="/videos/dragon.mp4"></temple-ar-oracle>
         <p v-if="step === 4 && arNotice" class="ar-toast">{{ arNotice }}</p>
-        <button v-if="step === 4" class="tutorial-help ar-tutorial-help" type="button" title="操作說明" aria-label="操作說明" @click="openRitualTutorial">?</button>
         <button v-if="step === 4" class="ar-exit" type="button" @click="quitRitual">離開儀式</button>
       </div>
-    </Teleport>
-    <Teleport to="body">
-      <section v-if="showRitualTutorial" class="ritual-tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="ritual-tutorial-title" @click.self="closeRitualTutorial">
-        <div class="ritual-tutorial-card">
-          <button v-if="!tutorialBeforeRitual" class="ritual-tutorial-close" type="button" aria-label="關閉操作說明" @click="closeRitualTutorial">×</button>
-          <p class="ritual-tutorial-eyebrow">HOW TO PLAY · 六十甲子籤</p>
-          <h2 id="ritual-tutorial-title">手 勢 操 作 說 明</h2>
-          <div class="ritual-tutorial-hairline"></div>
-          <div class="ritual-tutorial-steps">
-            <article class="ritual-tutorial-step">
-              <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M50 20v35M35 60c0-15 7-22 15-22s15 7 15 22M30 66q20 10 40 0"/><circle cx="50" cy="14" r="3" fill="currentColor" stroke="none"/></g></svg>
-              <h3>合十默念</h3>
-              <p>雙手合十，靜心默念你想請示的問題。</p>
-            </article>
-            <article class="ritual-tutorial-step">
-              <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path class="tutorial-arrow" d="M50 8v12m-6-6 6-6 6 6M50 92V80m-6 6 6 6 6-6"/><path d="M37 34h26l-4 38H41zM35 34h30M42 46h16"/></g></svg>
-              <h3>搖籤抽籤</h3>
-              <p>依畫面指示搖動手機，或讓雙手進入鏡頭完成抽籤。</p>
-            </article>
-            <article class="ritual-tutorial-step">
-              <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M24 55q20-18 40 0M30 55q16 12 32 0M40 70q10 7 20 0"/><ellipse cx="42" cy="49" rx="8" ry="11" fill="rgba(212,175,55,.16)"/><ellipse cx="58" cy="49" rx="8" ry="11" fill="rgba(212,175,55,.16)"/></g></svg>
-              <h3>擲筊請示</h3>
-              <p>依畫面指示以手勢或點擊擲筊，確認是否取得聖筊。</p>
-            </article>
-            <article class="ritual-tutorial-step">
-              <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M30 20h34l10 10v50H30zM64 20v12h10M40 45h24M40 56h24M40 67h18"/><path d="M36 30h18"/></g></svg>
-              <h3>閱讀籤詩</h3>
-              <p>聖筊確認後，查看籤詩白話與神明指點。</p>
-            </article>
-            <article class="ritual-tutorial-step">
-              <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 28h60v40H48L34 80V68h-14zM32 42h36M32 53h25"/><circle cx="68" cy="54" r="1.5" fill="currentColor"/></g></svg>
-              <h3>追問金鶴</h3>
-              <p>在解籤頁「問金鶴」分頁繼續追問。</p>
-            </article>
-          </div>
-          <button class="ritual-tutorial-return" type="button" @click="tutorialBeforeRitual ? continueToRitual() : closeRitualTutorial()">{{ tutorialBeforeRitual ? '開 始 祈 福' : '回 到 求 籤' }}</button>
-        </div>
-      </section>
     </Teleport>
   </div>
 </template>
@@ -871,135 +832,6 @@ body.ar-ritual-open { overflow: hidden; }
   cursor: pointer;
   backdrop-filter: blur(6px);
 }
-.tutorial-help {
-  display: grid;
-  place-items: center;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 1px solid rgba(212, 175, 55, 0.5);
-  border-radius: 50%;
-  background: rgba(255, 253, 247, 0.78);
-  color: #5b4635;
-  font: 600 16px 'Noto Serif TC', serif;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-}
-.tutorial-help:focus-visible,
-.ritual-tutorial-close:focus-visible,
-.ritual-tutorial-return:focus-visible {
-  outline: 2px solid #d4af37;
-  outline-offset: 3px;
-}
-.ar-tutorial-help {
-  position: fixed;
-  top: calc(14px + env(safe-area-inset-top));
-  left: 14px;
-  z-index: 80;
-}
-.ritual-tutorial-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(10, 7, 6, 0.86);
-  backdrop-filter: blur(6px);
-}
-.ritual-tutorial-card {
-  position: relative;
-  width: min(960px, 100%);
-  max-height: calc(100dvh - 48px);
-  overflow-y: auto;
-  padding: 38px 30px 30px;
-  border: 1px solid rgba(212, 175, 55, 0.48);
-  border-radius: 18px;
-  background: rgba(255, 253, 248, 0.98);
-  color: #3a2c22;
-  text-align: center;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
-}
-.ritual-tutorial-close {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  width: 36px;
-  height: 36px;
-  border: 1px solid rgba(166, 58, 58, 0.24);
-  border-radius: 50%;
-  background: rgba(166, 58, 58, 0.08);
-  color: #7a2626;
-  font-size: 22px;
-  cursor: pointer;
-}
-.ritual-tutorial-eyebrow {
-  margin: 0;
-  color: #8d6b2d;
-  font-size: 11px;
-  letter-spacing: 0.2em;
-}
-.ritual-tutorial-card h2 {
-  margin: 10px 0 0;
-  color: #8d6b2d;
-  font-size: 23px;
-  font-weight: 500;
-  letter-spacing: 0.3em;
-}
-.ritual-tutorial-hairline {
-  width: min(220px, 50%);
-  height: 1px;
-  margin: 16px auto 0;
-  background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.7), transparent);
-}
-.ritual-tutorial-steps {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 18px;
-  margin: 28px 0;
-}
-.ritual-tutorial-step {
-  min-width: 0;
-  padding: 10px 8px;
-}
-.ritual-tutorial-step svg {
-  width: 76px;
-  height: 76px;
-  color: #3a2c22;
-}
-.ritual-tutorial-step h3 {
-  margin: 10px 0 6px;
-  color: #5b4635;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-}
-.ritual-tutorial-step p {
-  margin: 0;
-  color: #6f6256;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.tutorial-arrow {
-  animation: ritual-arrow-pulse 1.4s ease-in-out infinite;
-}
-@keyframes ritual-arrow-pulse {
-  0%, 100% { opacity: 0.4; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(-4px); }
-}
-.ritual-tutorial-return {
-  min-height: 44px;
-  padding: 10px 28px;
-  border: 1px solid rgba(212, 175, 55, 0.62);
-  border-radius: 999px;
-  background: rgba(212, 175, 55, 0.14);
-  color: #5b4635;
-  font: 500 13px 'Noto Serif TC', serif;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-}
 .ar-toast {
   position: fixed;
   left: 50%;
@@ -1017,36 +849,6 @@ body.ar-ritual-open { overflow: hidden; }
   line-height: 1.7;
   text-align: center;
   backdrop-filter: blur(6px);
-}
-@media (max-width: 900px) {
-  .ritual-tutorial-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 600px) {
-  .ritual-tutorial-overlay {
-    align-items: stretch;
-    padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
-  }
-  .ritual-tutorial-card {
-    width: 100%;
-    max-height: none;
-    padding: 32px 14px 18px;
-    border-radius: 16px;
-  }
-  .ritual-tutorial-card h2 { font-size: 18px; letter-spacing: 0.2em; }
-  .ritual-tutorial-steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin: 18px 0;
-  }
-  .ritual-tutorial-step { padding: 8px 5px; }
-  .ritual-tutorial-step:last-child { grid-column: 1 / -1; max-width: 260px; justify-self: center; }
-  .ritual-tutorial-step svg { width: 58px; height: 58px; }
-  .ritual-tutorial-step h3 { margin: 5px 0 3px; font-size: 11px; }
-  .ritual-tutorial-step p { font-size: 10.5px; line-height: 1.5; }
-  .ritual-tutorial-return { width: 100%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tutorial-arrow { animation: none; }
 }
 </style>
 
