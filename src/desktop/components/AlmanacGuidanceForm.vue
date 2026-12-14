@@ -1,97 +1,208 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
-import { getAlmanacGuidance, type AlmanacGuidance } from '@/api/divinationApi'
+import {
+  getAlmanacCalendar,
+  getAlmanacGuidance,
+  type AlmanacCalendar,
+  type AlmanacDay,
+  type AlmanacGuidance
+} from '@/api/divinationApi'
 import { toUserMessage } from '@/api/client'
 
 const props = defineProps<{ sessionId: string }>()
-const taipeiDate = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
-const addDays = (date: string, days: number) => {
-  const value = new Date(`${date}T00:00:00Z`)
-  value.setUTCDate(value.getUTCDate() + days)
-  return value.toISOString().slice(0, 10)
-}
-const today = ref(taipeiDate(new Date()))
-const question = ref('')
-const startDate = ref(today.value)
-const endDate = ref(addDays(today.value, 29))
-const result = ref<AlmanacGuidance | null>(null)
-const loading = ref(false)
-const error = ref('')
-const maxEndDate = computed(() => startDate.value ? addDays(startDate.value, 89) : undefined)
-const daysByDate = computed(() => new Map(result.value?.almanac_days.map(day => [day.date, day]) ?? []))
 
-function setRange(days: number) {
-  today.value = taipeiDate(new Date())
-  startDate.value = today.value
-  endDate.value = addDays(today.value, days - 1)
-  error.value = ''
+const calendar = ref<AlmanacCalendar | null>(null)
+const guidance = ref<AlmanacGuidance | null>(null)
+const calendarError = ref('')
+const guidanceError = ref('')
+const guidanceLoading = ref(false)
+const question = ref('')
+const openMonth = ref('')
+
+const days = computed<AlmanacDay[]>(() => guidance.value?.almanac_days ?? calendar.value?.almanac_days ?? [])
+const topics = computed(() => guidance.value?.matched_topics ?? calendar.value?.matched_topics ?? [])
+const askedQuestion = computed(() => guidance.value?.question ?? calendar.value?.question ?? '')
+const recommendedDates = computed(() => new Set(guidance.value?.recommendations.map(item => item.date) ?? []))
+const almanacSource = computed(() => guidance.value?.almanac_source ?? calendar.value?.almanac_source ?? '')
+
+const months = computed(() => {
+  const groups = new Map<string, AlmanacDay[]>()
+  for (const day of days.value) {
+    const key = day.date.slice(0, 7)
+    const list = groups.get(key)
+    if (list) list.push(day)
+    else groups.set(key, [day])
+  }
+  return Array.from(groups, ([month, items]) => ({ month, items }))
+})
+
+function monthLabel(month: string) {
+  const [year, m] = month.split('-')
+  return `${year} 年 ${Number(m)} 月`
+}
+
+function dayLabel(date: string) {
+  return Number(date.slice(8, 10))
+}
+
+function lunarDayLabel(day: AlmanacDay) {
+  const match = day.lunar_date.match(/(初|十|廿|卅)[一二三四五六七八九十]|三十/g)
+  return match ? match[match.length - 1] : day.lunar_date
+}
+
+function lunarLabel(date: string) {
+  return days.value.find(day => day.date === date)?.lunar_date ?? ''
+}
+
+function toggleMonth(month: string) {
+  openMonth.value = openMonth.value === month ? '' : month
 }
 
 function errorMessage(cause: unknown): string {
   if (axios.isAxiosError(cause)) {
-    if (cause.code === 'ECONNABORTED' || cause.code === 'ETIMEDOUT') return '查詢逾時，已保留輸入內容，請稍後再試。'
+    if (cause.code === 'ECONNABORTED' || cause.code === 'ETIMEDOUT') return '查詢逾時，請稍後再試。'
     const code = cause.response?.data?.error?.code
-    if (code === 'AI_SERVICE_UNAVAILABLE') return 'AI 服務暫時無法使用，已保留輸入內容，請稍後再試。'
-    if (code === 'AI_RESPONSE_INVALID') return 'AI 回應格式無效，已保留輸入內容，請稍後再試。'
+    if (code === 'AI_SERVICE_UNAVAILABLE') return 'AI 服務暫時無法使用，請稍後再試。'
+    if (code === 'AI_RESPONSE_INVALID') return 'AI 回應格式無效，請稍後再試。'
   }
   return toUserMessage(cause)
 }
 
-async function submit() {
-  if (loading.value) return
-  error.value = ''
-  today.value = taipeiDate(new Date())
-  if (question.value.trim().length < 2) { error.value = '請輸入至少 2 個字的問事項目。'; return }
-  if (!startDate.value || !endDate.value || startDate.value < today.value || endDate.value < startDate.value || endDate.value > addDays(startDate.value, 89)) {
-    error.value = '開始日期不可早於今天，結束日期不可早於開始日期，日期範圍最多 90 天。'; return
-  }
-  loading.value = true
-  result.value = null
+async function loadGuidance(asked?: string) {
+  if (guidanceLoading.value) return
+  guidanceLoading.value = true
+  guidanceError.value = ''
   try {
-    result.value = await getAlmanacGuidance(props.sessionId, { question: question.value.trim(), start_date: startDate.value, end_date: endDate.value })
-  } catch (cause) { error.value = errorMessage(cause) }
-  finally { loading.value = false }
+    guidance.value = await getAlmanacGuidance(props.sessionId, asked ? { question: asked } : undefined)
+    const first = guidance.value.recommendations[0]
+    if (first) openMonth.value = first.date.slice(0, 7)
+  } catch (cause) {
+    guidanceError.value = errorMessage(cause)
+  } finally {
+    guidanceLoading.value = false
+  }
 }
+
+function submit() {
+  const asked = question.value.trim()
+  if (asked.length < 2) { guidanceError.value = '請輸入至少 2 個字的問事項目。'; return }
+  void loadGuidance(asked)
+}
+
+onMounted(async () => {
+  try {
+    calendar.value = await getAlmanacCalendar(props.sessionId)
+    openMonth.value = calendar.value.almanac_days[0]?.date.slice(0, 7) ?? ''
+  } catch (cause) {
+    calendarError.value = errorMessage(cause)
+    return
+  }
+  // 問事內容命中農民曆記載的事項時，不必再填表單，直接查未來 90 天適合的日子。
+  if (calendar.value.matched_topics.length) void loadGuidance()
+})
 </script>
 
 <template>
   <div class="almanac">
-    <h3>為新的事情擇日</h3>
-    <form @submit.prevent="submit">
-      <label>想詢問的事情<input v-model="question" minlength="2" maxlength="300" placeholder="例如：搬家、簽約" /></label>
-      <div class="range-actions" aria-label="快速選擇日期範圍">
-        <button type="button" :disabled="loading" @click="setRange(7)">未來一週</button>
-        <button type="button" :disabled="loading" @click="setRange(30)">未來 30 天</button>
-      </div>
-      <div class="dates"><label>開始日期<input v-model="startDate" type="date" :min="today" /></label><label>結束日期<input v-model="endDate" type="date" :min="startDate || today" :max="maxEndDate" /></label></div>
-      <small>日期範圍最多 90 天，包含開始與結束日期。</small>
-      <button type="submit" :disabled="loading">{{ loading ? '正在參考農民曆…' : '查看適合日期' }}</button>
-      <span v-if="loading" role="status">正在查詢，請稍候。</span>
+    <p v-if="calendarError" class="error" role="alert">{{ calendarError }}</p>
+
+    <section v-if="topics.length" class="detected">
+      <h3>偵測到你問的是「{{ topics.map(t => t.topic).join('、') }}」</h3>
+      <p class="detected-note">
+        依問事內容「{{ askedQuestion }}」比對農民曆宜忌用語：{{ topics.flatMap(t => t.terms).join('、') }}
+      </p>
+      <p v-if="guidanceLoading" class="detected-note" role="status">正在查未來 90 天適合的日子…</p>
+    </section>
+    <section v-else-if="calendar" class="detected">
+      <h3>這次問事沒有對應到農民曆記載的事項</h3>
+      <p class="detected-note">可在下面輸入想擇日的事情，例如搬家、開市、簽約。</p>
+    </section>
+
+    <section v-if="guidance" class="result">
+      <p class="summary">{{ guidance.summary }}</p>
+      <ul v-if="guidance.recommendations.length" class="picks">
+        <li v-for="item in guidance.recommendations" :key="item.date">
+          <strong>{{ item.date }}</strong>
+          <span class="pick-lunar">{{ lunarLabel(item.date) }}</span>
+          <p>{{ item.reason }}</p>
+        </li>
+      </ul>
+    </section>
+    <p v-if="guidanceError" class="error" role="alert">{{ guidanceError }}</p>
+
+    <form class="ask" @submit.prevent="submit">
+      <label>
+        想另外擇日的事情
+        <input v-model="question" minlength="2" maxlength="300" placeholder="例如：搬家、開市、簽約" />
+      </label>
+      <button type="submit" :disabled="guidanceLoading">{{ guidanceLoading ? '正在參考農民曆…' : '查看適合日期' }}</button>
     </form>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <template v-if="result">
-      <p>{{ result.summary || '這段期間沒有特別推薦的日期。' }}</p>
-      <p class="source-note">宜忌依 {{ result.almanac_source }} 計算，不同農民曆版本可能有差異，僅供文化參考。</p>
-      <ul v-if="result.recommendations.length"><li v-for="item in result.recommendations" :key="item.date"><strong>{{ item.date }}</strong><br>{{ item.reason }}<template v-if="daysByDate.get(item.date)"><br>宜：{{ daysByDate.get(item.date)?.yi.join('、') || '無' }}<br>忌：{{ daysByDate.get(item.date)?.ji.join('、') || '無' }}</template></li></ul>
-      <p v-else>這段期間沒有推薦日期，請試試其他日期範圍。</p>
-      <details v-if="result.almanac_days.length"><summary>查看每日宜忌</summary><ul><li v-for="day in result.almanac_days" :key="day.date">{{ day.date }}（{{ day.lunar_date }}）<br>宜：{{ day.yi.join('、') || '無' }}<br>忌：{{ day.ji.join('、') || '無' }}</li></ul></details>
-    </template>
+
+    <section v-if="days.length" class="calendar">
+      <h3>農民曆（{{ days[0].date }} ～ {{ days[days.length - 1].date }}）</h3>
+      <div v-for="group in months" :key="group.month" class="month">
+        <button type="button" class="month-head" :aria-expanded="openMonth === group.month" @click="toggleMonth(group.month)">
+          <span>{{ monthLabel(group.month) }}</span>
+          <span aria-hidden="true">{{ openMonth === group.month ? '−' : '＋' }}</span>
+        </button>
+        <ul v-if="openMonth === group.month" class="month-days">
+          <li v-for="day in group.items" :key="day.date" :class="{ picked: recommendedDates.has(day.date) }">
+            <div class="day-head">
+              <span class="day-num">{{ dayLabel(day.date) }}</span>
+              <span class="day-lunar">{{ lunarDayLabel(day) }}</span>
+              <span v-if="recommendedDates.has(day.date)" class="day-tag">推薦</span>
+            </div>
+            <p class="day-lunar-full">{{ day.lunar_date }}</p>
+            <p class="yi"><b>宜</b>{{ day.yi.join('、') || '無' }}</p>
+            <p class="ji"><b>忌</b>{{ day.ji.join('、') || '無' }}</p>
+          </li>
+        </ul>
+      </div>
+      <p class="source-note">宜忌依 {{ almanacSource }} 計算，不同農民曆版本可能有差異，僅供文化參考。</p>
+    </section>
   </div>
 </template>
 
 <style scoped>
 .almanac { color: var(--ink-soft, #5b4635); }
-h3 { margin: 0 0 12px; color: var(--jiang-hong-deep, #7a2626); }
-form,.dates { display: grid; gap: 10px; }
-.dates { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.range-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-label { display: grid; gap: 5px; color: var(--ink-soft, #5b4635); font-size: 13px; }
-.source-note { font-size: 12px; opacity: .8; }
-input { min-width: 0; padding: 9px; border: 1px solid #d8cec2; border-radius: 5px; font: inherit; }
-button { justify-self: start; padding: 9px 16px; border: 0; border-radius: 5px; background: var(--jiang-hong, #a63a3a); color: white; font: inherit; cursor: pointer; }
-button:disabled { opacity: .6; cursor: wait; }
+h3 { margin: 0 0 8px; color: var(--jiang-hong-deep, #7a2626); font-size: 15px; }
+.detected { margin-bottom: 14px; }
+.detected-note { font-size: 13px; line-height: 1.7; opacity: .85; }
+.summary { font-size: 14px; line-height: 1.8; }
+.picks { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.picks li { border: 1px solid #e3d8c9; border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,.5); }
+.picks strong { color: var(--jiang-hong-deep, #7a2626); }
+.pick-lunar { margin-left: 8px; font-size: 12px; opacity: .75; }
+.picks p { margin: 6px 0 0; font-size: 13px; line-height: 1.7; }
+.ask { margin: 16px 0; display: grid; gap: 10px; }
+.ask label { display: grid; gap: 5px; font-size: 13px; }
+.ask input { padding: 9px; border: 1px solid #d8cec2; border-radius: 5px; font: inherit; }
+.ask button { justify-self: start; padding: 9px 16px; border: 0; border-radius: 5px; background: var(--jiang-hong, #a63a3a); color: #fff; font: inherit; cursor: pointer; }
+.ask button:disabled { opacity: .6; cursor: wait; }
+.calendar { margin-top: 6px; }
+.month + .month { margin-top: 8px; }
+.month-head {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 12px; border: 1px solid #e3d8c9; border-radius: 8px;
+  background: rgba(255,255,255,.55); color: inherit; font: inherit; cursor: pointer;
+}
+.month-days { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.month-days li { border: 1px solid #e8dfd2; border-radius: 10px; padding: 9px 10px; background: rgba(255,255,255,.45); }
+.month-days li.picked { border-color: var(--jiang-hong, #a63a3a); background: rgba(166,58,58,.08); }
+.day-head { display: flex; align-items: baseline; gap: 8px; }
+.day-num { font-size: 20px; font-weight: 600; color: var(--jiang-hong-deep, #7a2626); }
+.day-lunar { font-size: 12px; opacity: .8; }
+.day-tag { margin-left: auto; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--jiang-hong, #a63a3a); color: #fff; }
+.day-lunar-full { margin: 4px 0 6px; font-size: 11.5px; opacity: .7; }
+.yi, .ji { margin: 2px 0; font-size: 12px; line-height: 1.6; }
+.yi b, .ji b { margin-right: 6px; padding: 0 5px; border-radius: 4px; color: #fff; font-weight: 500; }
+.yi b { background: #4f7a4a; }
+.ji b { background: #9a4b4b; }
+.source-note { margin-top: 10px; font-size: 12px; opacity: .8; }
 .error { color: #a32626; }
-li { margin: 8px 0; line-height: 1.7; }
-@media(max-width:480px) { .dates { grid-template-columns: 1fr; } input, button { min-height: 44px; font-size: 16px; } }
+@media (max-width: 480px) {
+  .month-days { grid-template-columns: 1fr; }
+  .ask input, .ask button { min-height: 44px; font-size: 16px; }
+}
 </style>

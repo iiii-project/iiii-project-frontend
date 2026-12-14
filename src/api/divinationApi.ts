@@ -89,19 +89,43 @@ export interface AlmanacDay {
   ji: string[]
 }
 
+export interface AlmanacTopic {
+  topic: string
+  keywords: string[]
+  terms: string[]
+}
+
+export interface AlmanacCalendar {
+  question: string
+  start_date: string
+  end_date: string
+  almanac_days: AlmanacDay[]
+  almanac_source: string
+  matched_topics: AlmanacTopic[]
+}
+
 export interface AlmanacGuidance {
   question: string
   start_date: string
   end_date: string
   almanac_days: AlmanacDay[]
   almanac_source: string
+  matched_topics: AlmanacTopic[]
   summary: string
   recommendations: { date: string; reason: string }[]
 }
 
-export async function getAlmanacGuidance(sessionId: string, payload: { question: string; start_date: string; end_date: string }): Promise<AlmanacGuidance> {
+/* 農民曆本體與關鍵字偵測結果：不經 LLM，進頁面就能先顯示。 */
+export async function getAlmanacCalendar(sessionId: string, days = 90): Promise<AlmanacCalendar> {
+  const { data } = await apiClient.get<ApiResponse<AlmanacCalendar> | AlmanacCalendar>(
+    `/divinations/${sessionId}/almanac-guidance/`, { params: { days } }
+  )
+  return unwrap(data)
+}
+
+export async function getAlmanacGuidance(sessionId: string, payload?: { question?: string; start_date?: string; end_date?: string }): Promise<AlmanacGuidance> {
   const { data } = await apiClient.post<ApiResponse<AlmanacGuidance> | AlmanacGuidance>(
-    `/divinations/${sessionId}/almanac-guidance/`, payload
+    `/divinations/${sessionId}/almanac-guidance/`, payload ?? {}
   )
   return unwrap(data)
 }
