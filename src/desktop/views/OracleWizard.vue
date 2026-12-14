@@ -81,7 +81,7 @@ interface TempleArOracleEl extends HTMLElement {
 
 const arEl = ref<TempleArOracleEl | null>(null)
 const cameraWarmup = ref(false)
-const cameraWarmupStarted = ref(false)
+
 // 手機預設用搖手機抽籤，全程不開鏡頭；桌機維持鏡頭手勢流程。
 const isPhone = isMobileDevice()
 const arNotice = ref('')
@@ -160,28 +160,7 @@ function goStep(next: number) {
 function chooseCategory(value: Category) {
   errorMessage.value = ''
   category.value = value
-  warmupCamera()
-}
-
-function warmupCamera() {
-  if (cameraWarmupStarted.value) return
-  cameraWarmupStarted.value = true
   cameraWarmup.value = true
-  // 手機只掛載 AR 元件（之後要顯示搖籤畫面），不預熱鏡頭，避免跳出鏡頭權限。
-  if (isPhone) return
-  void nextTick().then(async () => {
-    const el = arEl.value
-    if (!el) {
-      cameraWarmupStarted.value = false
-      return
-    }
-    try {
-      await el.prepareCamera()
-    } catch {
-      // 真正開始求籤時仍會再次嘗試，失敗後由 AR 引擎提供備援模式。
-      cameraWarmupStarted.value = false
-    }
-  })
 }
 
 // 不打字也能繼續：沒寫就以所選方向請示
@@ -337,7 +316,7 @@ function onArComplete(event: Event) {
    camera 會經過燒香，motion（使用者手動選擇）與 manual（鏡頭失敗備援）
    都直接跳過燒香、從抽籤開始。 */
 type ArInputMode = 'camera' | 'motion' | 'manual'
-type RequestedInputMode = 'camera' | 'motion'
+type RequestedInputMode = 'camera' | 'motion' | 'manual'
 let resolvedInputMode: ArInputMode | null = null
 let ritualDismissed = false
 
@@ -356,13 +335,14 @@ function guideRitualStage(text: string) {
 }
 
 function drawInstruction(mode: ArInputMode | null): string {
+  if (mode === 'manual') return '點擊畫面上的按鈕，就可以抽籤囉。'
   return mode === 'motion'
     ? '接下來搖一搖手機，就可以抽籤囉。'
     : '讓雙手進入鏡頭，持續 2 秒就可以抽出籤囉。'
 }
 
 function bwaInstruction(mode: ArInputMode | null): string {
-  return mode === 'motion'
+  return mode !== 'camera'
     ? '接下來點擊螢幕，就可以擲筊囉。'
     : '把雙手捧著筊杯，然後向上拋出去。'
 }
@@ -410,7 +390,6 @@ function unbindAr() {
     try { el.destroy() } catch { /* 元件可能已卸載 */ }
   }
   cameraWarmup.value = false
-  cameraWarmupStarted.value = false
 }
 
 // 收集完成 → 進入 AR 儀式
@@ -669,13 +648,9 @@ function restart() {
         </dl>
         <div class="row">
           <button class="btn ghost" type="button" @click="goStep(2)">回去修改</button>
-          <button v-if="isPhone" class="btn primary" type="button" @click="submit('motion')">誠 心 送 出</button>
-          <template v-else>
-            <button class="btn ghost motion-choice" type="button" @click="submit('motion')">
-              啟 用 搖 手 機 模 式
-            </button>
-            <button class="btn primary" type="button" @click="submit('camera')">誠 心 送 出</button>
-          </template>
+          <button v-if="isPhone" class="btn primary" type="button" @click="submit('motion')">搖 晃 手 機</button>
+          <button v-else class="btn primary" type="button" @click="submit('camera')">鏡 頭 手 勢</button>
+          <button class="btn ghost" type="button" @click="submit('manual')">點 擊 操 作</button>
         </div>
       </section>
 
