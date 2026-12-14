@@ -198,8 +198,14 @@ class TempleArOracle extends HTMLElement {
 
   _makeApi(apiBase){
     return createDivinationApi(apiBase, {
-      onOffline: () => {
-        this._emit('offline', { message: '目前離線，已改用內建籤詩' });
+      onOffline: ({ online, reason } = {}) => {
+        if (online) {
+          this._emit('offline', { online: true });
+          return;
+        }
+        const status = reason?.status ? `（HTTP ${reason.status}）` : '';
+        const message = `目前離線${status}，已改用內建籤詩`;
+        this._emit('offline', { message });
         this._emit('toast', { message: '目前離線，先為你以預設籤詩完成這次請示' });
       },
     });
@@ -352,6 +358,7 @@ class TempleArOracle extends HTMLElement {
         requestedMode,
         startCamera: () => this._startCamera(),
         motionAccessGranted: options.motionAccessGranted,
+        beforeRitual: options.beforeRitual,
       });
     } catch (error) {
       this._started = false;

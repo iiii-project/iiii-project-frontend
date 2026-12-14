@@ -797,6 +797,7 @@ export function createFlowController({
     requestedMode = "auto",
     startCamera,
     motionAccessGranted,
+    beforeRitual,
   }) {
     state.userQuery = { question, category };
     state.current = "creating";
@@ -806,6 +807,7 @@ export function createFlowController({
     state.shareToken = session.share_token;
     state.interpretation = null;
     resetCastPrefetch();
+    if (beforeRitual) await beforeRitual();
 
     const mobile = isMobileDevice();
 

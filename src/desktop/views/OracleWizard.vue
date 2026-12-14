@@ -70,7 +70,7 @@ interface ArInterpretation {
   offline?: boolean
 }
 interface TempleArOracleEl extends HTMLElement {
-  start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean }): Promise<void>
+  start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean; beforeRitual?: () => Promise<void> }): Promise<void>
   prepareCamera(): Promise<void>
   destroy(): void
 }
@@ -85,6 +85,8 @@ const fortune = ref<ArFortune | null>(null)
 const interpretation = ref<ArInterpretation | null>(null)
 const almanacSessionId = ref<string | null>(null)
 const showRitualTutorial = ref(false)
+const tutorialBeforeRitual = ref(false)
+let resumeRitualTutorial: (() => void) | null = null
 
 // Live2D 小夥伴現在是掛在 App.vue 的全站浮動元件（見 Live2DCompanionWidget.vue），
 // 這裡只留籤詩相關的記憶邏輯，開合狀態改由 live2dCompanionStore 全域管理。
@@ -144,15 +146,33 @@ onBeforeUnmount(() => {
 })
 
 function openRitualTutorial() {
+  tutorialBeforeRitual.value = false
   showRitualTutorial.value = true
 }
 
 function closeRitualTutorial() {
+  if (tutorialBeforeRitual.value) return
   showRitualTutorial.value = false
 }
 
+function waitForRitualTutorial() {
+  tutorialBeforeRitual.value = true
+  showRitualTutorial.value = true
+  return new Promise<void>((resolve) => {
+    resumeRitualTutorial = resolve
+  })
+}
+
+function continueToRitual() {
+  showRitualTutorial.value = false
+  tutorialBeforeRitual.value = false
+  const resume = resumeRitualTutorial
+  resumeRitualTutorial = null
+  resume?.()
+}
+
 function onRitualTutorialKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showRitualTutorial.value) closeRitualTutorial()
+  if (event.key === 'Escape' && showRitualTutorial.value && !tutorialBeforeRitual.value) closeRitualTutorial()
 }
 
 function goStep(next: number) {
@@ -202,7 +222,12 @@ function onArToast(event: Event) {
 }
 
 function onArOffline(event: Event) {
-  const detail = (event as CustomEvent<{ message?: string }>).detail
+  const detail = (event as CustomEvent<{ message?: string; online?: boolean }>).detail
+  if (detail?.online) {
+    isOffline.value = false
+    arNotice.value = ''
+    return
+  }
   isOffline.value = true
   if (detail?.message) arNotice.value = detail.message
 }
@@ -404,6 +429,7 @@ async function submit(requestedMode: RequestedInputMode = 'camera') {
       : undefined
     errorMessage.value = ''
     arNotice.value = ''
+    isOffline.value = false
     resolvedInputMode = null
     ritualDismissed = false
     /* 注意：不能在這裡設 loadingLabel。等待動畫是 v-if="isBusy" 的獨立區塊，
@@ -429,7 +455,8 @@ async function submit(requestedMode: RequestedInputMode = 'camera') {
          question: askedQuestion.value,
          category: chosen.value?.arLabel ?? '綜合運勢',
          inputMode: requestedMode,
-         motionAccessGranted
+         motionAccessGranted,
+         beforeRitual: waitForRitualTutorial
        })
     } catch (error) {
       // 引擎本身已對後端錯誤做離線降級，這裡只處理連引擎都起不來的情況
@@ -759,7 +786,7 @@ function restart() {
     <Teleport to="body">
       <section v-if="showRitualTutorial" class="ritual-tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="ritual-tutorial-title" @click.self="closeRitualTutorial">
         <div class="ritual-tutorial-card">
-          <button class="ritual-tutorial-close" type="button" aria-label="關閉操作說明" @click="closeRitualTutorial">×</button>
+          <button v-if="!tutorialBeforeRitual" class="ritual-tutorial-close" type="button" aria-label="關閉操作說明" @click="closeRitualTutorial">×</button>
           <p class="ritual-tutorial-eyebrow">HOW TO PLAY · 六十甲子籤</p>
           <h2 id="ritual-tutorial-title">手 勢 操 作 說 明</h2>
           <div class="ritual-tutorial-hairline"></div>
@@ -790,7 +817,7 @@ function restart() {
               <p>在解籤頁「問金鶴」分頁繼續追問。</p>
             </article>
           </div>
-          <button class="ritual-tutorial-return" type="button" @click="closeRitualTutorial">回 到 求 籤</button>
+          <button class="ritual-tutorial-return" type="button" @click="tutorialBeforeRitual ? continueToRitual() : closeRitualTutorial()">{{ tutorialBeforeRitual ? '開 始 祈 福' : '回 到 求 籤' }}</button>
         </div>
       </section>
     </Teleport>
