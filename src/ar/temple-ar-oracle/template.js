@@ -63,6 +63,18 @@ export function renderTemplate() {
   <video id="oracle-transition-video" muted playsinline preload="auto" aria-hidden="true"></video>
   <div id="transition-overlay"><div class="ink-blot"></div><div class="gold-ring"></div></div>
 
+  <!-- 階段教學頁：合十／抽籤／擲筊每個階段開始前都先說明該怎麼做 -->
+  <div id="stage-intro" class="stage-intro hidden" role="dialog" aria-modal="true" aria-labelledby="stage-intro-title">
+    <div class="glass-card stage-intro-card fade-in">
+      <p class="stage-intro-eyebrow">HOW TO PLAY · 六十甲子籤</p>
+      <h2 id="stage-intro-title" class="ritual-title"></h2>
+      <div class="hairline mt-4"></div>
+      <p id="stage-intro-lede" class="stage-intro-lede"></p>
+      <div id="stage-intro-steps" class="stage-intro-steps"></div>
+      <button id="btn-stage-intro-start" class="btn-line stage-intro-start" type="button"></button>
+    </div>
+  </div>
+
   <!-- ============ 畫面零：誠心機制（插香 / 合十默念）============ -->
   <div id="scene-incense" class="scene">
     <div class="glass-card ritual-card text-center fade-in absolute ar-top-10">

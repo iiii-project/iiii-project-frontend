@@ -365,3 +365,39 @@
   .text-13px-md-sm{ font-size:0.875rem; line-height:1.25rem; } /* md:text-sm */
 }
 .text-13px-md-sm{ font-size:13px; }
+
+/* ===================== 階段教學頁 ===================== */
+.stage-intro{
+  position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center;
+  padding:24px; background:rgba(26,16,10,0.72); backdrop-filter:blur(6px);
+}
+.stage-intro-card{
+  width:min(680px, 100%); max-height:calc(100vh - 48px); overflow-y:auto;
+  padding:1.6rem 1.8rem 1.8rem; text-align:center;
+}
+.stage-intro-eyebrow{
+  font-size:11px; letter-spacing:0.32em; text-transform:uppercase;
+  color:var(--jiang-hong, #a63a3a); opacity:0.75;
+}
+.stage-intro-lede{ margin-top:1rem; font-size:14px; line-height:1.8; opacity:0.85; }
+.stage-intro-steps{
+  margin-top:1.1rem; display:grid; gap:14px;
+  grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));
+}
+.stage-intro-step{
+  border:1px solid var(--gold-line); border-radius:16px; padding:14px 12px;
+  background:rgba(255,255,255,0.42);
+}
+.stage-intro-step svg{ width:52px; height:52px; color:var(--ink); }
+.stage-intro-step h4{ margin:8px 0 4px; font-size:15px; letter-spacing:0.12em; }
+.stage-intro-step p{ font-size:12.5px; line-height:1.7; opacity:0.8; }
+.stage-intro-start{ margin-top:1.3rem; }
+@media (max-width:480px){
+  .stage-intro{ padding:14px; }
+  .stage-intro-card{ padding:1.2rem 1rem 1.4rem; }
+  .stage-intro-steps{ grid-template-columns:1fr; gap:10px; }
+  .stage-intro-step{ display:grid; grid-template-columns:44px 1fr; gap:10px; text-align:left; align-items:center; }
+  .stage-intro-step svg{ width:44px; height:44px; grid-row:span 2; }
+  .stage-intro-step h4{ margin:0; }
+  .stage-intro-start{ width:100%; min-height:46px; }
+}

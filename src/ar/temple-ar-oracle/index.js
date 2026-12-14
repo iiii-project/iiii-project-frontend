@@ -104,6 +104,11 @@ class TempleArOracle extends HTMLElement {
       bwaResultPanel: $('bwa-result-panel'),
       bwaResultTitle: $('bwa-result-title'),
       bwaResultDesc: $('bwa-result-desc'),
+      stageIntro: $('stage-intro'),
+      stageIntroTitle: $('stage-intro-title'),
+      stageIntroLede: $('stage-intro-lede'),
+      stageIntroSteps: $('stage-intro-steps'),
+      btnStageIntroStart: $('btn-stage-intro-start'),
     };
     // 前面已經直接取得模板產生的 <video id="input_video"> 節點，不需要額外處理。
 
@@ -180,6 +185,7 @@ class TempleArOracle extends HTMLElement {
     this._bwaScene.init(this._els.bwaThreeContainer);
 
     this._els.btnManualDraw.addEventListener('click', () => this._flow.completeDraw());
+    this._els.btnStageIntroStart.addEventListener('click', () => this._flow.dismissStageIntro());
     this._els.btnClickBwa.addEventListener('click', () => this._flow.castClickBwa());
 
     /* 手動／搖籤模式：直接點筊杯就擲出。
@@ -251,7 +257,7 @@ class TempleArOracle extends HTMLElement {
          this._state.segmentationMask = results.segmentationMask;
          // 預熱可能在 flow.start() 之前完成；若場景已經顯示，遮罩一到就
          // 立即揭露人物，不再等待固定的 ritual veil 計時器。
-         if (this._state.resolvedMode === 'camera' && this._state.current !== 'creating' && this._state.current !== 'transition') {
+         if (this._state.resolvedMode === 'camera' && this._state.current !== 'creating' && this._state.current !== 'transition' && this._state.current !== 'intro') {
            this._els.ritualOverlay?.classList.add('blended');
            this._els.outputCanvas?.classList.add('blended');
          }

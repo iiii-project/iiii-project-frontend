@@ -362,6 +362,139 @@ export function createFlowController({
   };
 
   function showScene(name) {
+    const activate = () => activateScene(name);
+    if (!presentStageIntro(name, activate)) activate();
+  }
+
+  /* 每個階段開始前先擋一張教學頁，說明這一關要做什麼動作。
+     桌機（鏡頭手勢）、手機（搖晃）與點擊備援各有不同操作，
+     所以內容依 resolvedMode 決定，不是共用一份靜態文案。 */
+  const STAGE_INTRO_ICONS = {
+    pray: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M50,20 L50,55"/><path d="M35,60 C35,45 42,38 50,38 C58,38 65,45 65,60"/><path d="M30,66 q20,10 40,0"/><circle cx="50" cy="14" r="3" fill="currentColor" stroke="none"/></g></svg>',
+    shake: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M50,8 L50,20 M44,14 L50,8 L56,14"/><path d="M50,92 L50,80 M44,86 L50,92 L56,86"/><circle cx="50" cy="52" r="20" fill="rgba(212,175,55,0.12)"/><path d="M36,44 q0,-10 8,-10 M46,42 q0,-11 8,-9 M56,42 q0,-10 8,-8"/><path d="M32,50 q-4,10 6,18 q10,8 24,4 q10,-4 8,-16 q-2,-8 -8,-8"/></g></svg>',
+    pinch: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M50,10 L50,26 M44,16 L50,10 L56,16"/><path d="M40,70 C36,50 40,40 46,36"/><path d="M60,70 C64,52 60,44 50,38"/><circle cx="48" cy="36" r="4" fill="currentColor" stroke="none"/><path d="M40,70 q10,10 20,0"/></g></svg>',
+    hold: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M30,55 q20,-14 40,0"/><path d="M32,55 q18,10 36,0"/><ellipse cx="42" cy="50" rx="9" ry="12" fill="rgba(212,175,55,0.15)"/><ellipse cx="58" cy="50" rx="9" ry="12" fill="rgba(212,175,55,0.15)"/><path d="M40,74 q-6,6 -2,12 M60,74 q6,6 2,12"/></g></svg>',
+    toss: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M28,40 L30,60 M40,34 L40,60 M50,34 L50,60 M60,36 L58,60 M70,42 L66,60"/><path d="M50,68 L50,86 M44,80 L50,86 L56,80"/></g></svg>',
+    phone: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="36" y="22" width="28" height="56" rx="6"/><path d="M45,30 h10"/><path d="M22,36 q-6,14 0,28 M78,36 q6,14 0,28"/></g></svg>',
+    tap: '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="40" r="14" fill="rgba(212,175,55,0.14)"/><path d="M50,54 v18"/><path d="M38,72 q12,10 24,0"/><path d="M26,30 q-4,10 0,20 M74,30 q4,10 0,20"/></g></svg>',
+  };
+
+  function stageIntroContent(name) {
+    const mode = state.resolvedMode;
+    const handsMode = mode === "camera";
+    if (name === "incense") {
+      return {
+        title: "合　十　默　念",
+        lede: "第一步：先向神明表明來意。",
+        action: "開 始 合 十",
+        steps: handsMode
+          ? [
+              { icon: "pray", title: "雙手進入鏡頭", text: "站在鏡頭前，讓雙手完整出現在畫面中。" },
+              { icon: "hold", title: "合十停留", text: "雙手合十停住約 2 秒，畫面會顯示進度。" },
+              { icon: "shake", title: "心中默念", text: "默念你要請示的問題，進度滿了就進入抽籤。" },
+            ]
+          : [
+              { icon: "pray", title: "雙手合十", text: "雙手合十，靜心調整呼吸。" },
+              { icon: "hold", title: "心中默念", text: "默念你要請示的問題約 2～3 秒。" },
+            ],
+      };
+    }
+    if (name === "draw") {
+      if (mode === "motion") {
+        return {
+          title: "祈　願　抽　籤",
+          lede: "第二步：搖動手機，請神明賜籤。",
+          action: "開 始 抽 籤",
+          steps: [
+            { icon: "phone", title: "握好手機", text: "單手握穩手機，螢幕朝向自己。" },
+            { icon: "shake", title: "上下搖動", text: "上下來回搖動三次，籤條就會自動抽出。" },
+            { icon: "tap", title: "沒有感測時", text: "若裝置沒有動作感測，可直接點「直接抽籤」。" },
+          ],
+        };
+      }
+      if (handsMode) {
+        return {
+          title: "祈　願　抽　籤",
+          lede: "第二步：對著籤筒搖籤，再把籤條捏出來。",
+          action: "開 始 抽 籤",
+          steps: [
+            { icon: "shake", title: "握拳搖籤", text: "對著籤筒握拳，上下搖晃 2～3 秒。" },
+            { icon: "pinch", title: "捏合抽出", text: "食指與拇指捏住發光的籤條，向上提起。" },
+          ],
+        };
+      }
+      return {
+        title: "祈　願　抽　籤",
+        lede: "第二步：點擊籤筒，請神明賜籤。",
+        action: "開 始 抽 籤",
+        steps: [
+          { icon: "tap", title: "點擊籤筒", text: "準備好後點擊籤筒，系統會為你自動抽出一支籤。" },
+        ],
+      };
+    }
+    if (name === "bwa") {
+      if (handsMode) {
+        return {
+          title: "擲　筊　請　示",
+          lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
+          action: "開 始 擲 筊",
+          steps: [
+            { icon: "hold", title: "捧筊跟隨", text: "單手微握，筊杯會浮起並跟著你的手移動。" },
+            { icon: "toss", title: "張手拋擲", text: "瞬間張開手掌並向下一送，擲出筊杯。" },
+            { icon: "pray", title: "聖筊成立", text: "擲出聖筊即完成請示；其他結果會重新抽籤。" },
+          ],
+        };
+      }
+      return {
+        title: "擲　筊　請　示",
+        lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
+        action: "開 始 擲 筊",
+        steps: [
+          { icon: "tap", title: "點擊筊杯", text: "直接點擊畫面中的筊杯即可擲出。" },
+          { icon: "pray", title: "聖筊成立", text: "擲出聖筊即完成請示；其他結果會重新抽籤。" },
+        ],
+      };
+    }
+    return null;
+  }
+
+  let resumeStageIntro = null;
+
+  function presentStageIntro(name, run) {
+    const content = stageIntroContent(name);
+    if (!content || !els.stageIntro || !els.btnStageIntroStart) return false;
+    state.current = "intro";
+    els.stageIntroTitle.textContent = content.title;
+    els.stageIntroLede.textContent = content.lede;
+    els.stageIntroSteps.innerHTML = content.steps
+      .map(
+        (step) =>
+          `<article class="stage-intro-step">${STAGE_INTRO_ICONS[step.icon] || ""}<h4>${step.title}</h4><p>${step.text}</p></article>`,
+      )
+      .join("");
+    els.btnStageIntroStart.textContent = content.action;
+    els.stageIntro.classList.remove("hidden");
+    resumeStageIntro = () => {
+      resumeStageIntro = null;
+      els.stageIntro.classList.add("hidden");
+      run();
+    };
+    return true;
+  }
+
+  /* 教學頁的「開始」按鈕：同時也是解鎖音訊的使用者手勢（瀏覽器自動播放政策）。 */
+  function dismissStageIntro() {
+    if (!resumeStageIntro) return;
+    audioEngine.unlock();
+    resumeStageIntro();
+  }
+
+  function hideStageIntro() {
+    resumeStageIntro = null;
+    els.stageIntro?.classList.add("hidden");
+  }
+
+  function activateScene(name) {
     [els.sceneIncense, els.sceneDraw, els.sceneBwa].forEach((s) =>
       s.classList.add("hidden"),
     );
@@ -766,6 +899,7 @@ export function createFlowController({
     [els.sceneIncense, els.sceneDraw, els.sceneBwa].forEach((s) =>
       s.classList.add("hidden"),
     );
+    hideStageIntro();
     state.current = "idle";
     state.bwaTossing = false;
     els.ritualOverlay?.classList.remove("blended");
@@ -913,6 +1047,7 @@ export function createFlowController({
     start,
     reset,
     showScene,
+    dismissStageIntro,
     completeIncense,
     completeDraw,
     tossBwa,
