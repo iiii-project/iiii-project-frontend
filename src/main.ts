@@ -7,7 +7,8 @@ import './assets/styles.css'
 
 const pinia = createPinia()
 useAuthStore(pinia).restore()
-createApp(App).use(pinia).use(router).mount('#app')
+const app = createApp(App).use(pinia).use(router)
+router.isReady().then(() => app.mount('#app'))
 
 /* 離線可用：註冊 service worker（見 public/sw.js）。
    只在正式建置的版本註冊——開發時掛上它會跟 Vite 的 HMR 打架。
