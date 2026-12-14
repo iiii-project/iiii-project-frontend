@@ -1198,6 +1198,8 @@ onBeforeUnmount(() => scannerEl.value?.stop())
     flex: none;
     min-height: 0;
     overflow: visible;
+    padding-left: 14px;
+    padding-right: 14px;
   }
   .panel.result .paper-toggle { display: none; }
   /* 以下每一項都是為了讓「一頁裝完」在 667px 高（iPhone SE）也成立。

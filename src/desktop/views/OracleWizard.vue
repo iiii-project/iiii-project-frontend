@@ -1658,6 +1658,7 @@ body.ar-ritual-open { overflow: hidden; }
     gap: 12px;
   }
   .oracle-main {
+    width: 100%;
     max-width: none;
     margin: 0;
     padding: 10px 0 0;

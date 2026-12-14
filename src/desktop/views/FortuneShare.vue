@@ -170,9 +170,10 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+  width: 100%;
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(16px + env(safe-area-inset-top)) 18px calc(40px + env(safe-area-inset-bottom));
+  padding: calc(54px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom));
   opacity: 0;
   transform: translateY(18px);
   transition: opacity 0.8s ease 0.15s, transform 0.8s ease 0.15s;
@@ -249,7 +250,7 @@ onMounted(() => {
 
 @media (min-width: 769px) {
   .sheet {
-    padding: calc(34px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));
+    padding: calc(56px + env(safe-area-inset-top)) 20px calc(44px + env(safe-area-inset-bottom));
   }
   .foot { margin-top: 26px; }
 }

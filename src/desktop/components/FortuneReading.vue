@@ -130,7 +130,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <style scoped>
 .reading { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
 
-.block { padding: 22px 2px 24px; }
+.block { padding: 22px 0 24px; }
 .block + .block { border-top: 1px solid rgba(212, 175, 55, 0.3); }
 /* 段落標題置中，底下壓一條短金線，讓每一段的起點一眼就看得出來 */
 .block-title {
