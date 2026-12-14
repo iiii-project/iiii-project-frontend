@@ -643,9 +643,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   position: fixed;
   inset: 0;
   z-index: -2;
-  background:
-    radial-gradient(120% 60% at 50% 10%, rgba(255, 252, 242, 0.95) 0%, rgba(255, 244, 214, 0.7) 30%, rgba(255, 255, 255, 0) 66%),
-    linear-gradient(180deg, #b9d3d8 0%, #cfe0dc 20%, #e6e0cd 44%, #f4e6cc 64%, #fbf6ea 100%);
+  background: #ece4d2 url('../../assets/images/ground2.webp') center bottom / cover no-repeat;
 }
 .godlight {
   position: fixed;

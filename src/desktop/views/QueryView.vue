@@ -5,6 +5,8 @@ import { apiClient, toUserMessage } from '@/api/client'
 import type { AlmanacGuidance } from '@/api/divinationApi'
 
 const router = useRouter()
+const fortuneIcon = new URL('../../assets/images/god-of-wealth.webp', import.meta.url).href
+const almanacIcon = new URL('../../assets/images/home.webp', import.meta.url).href
 const showingAlmanac = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -50,8 +52,14 @@ function dayFor(date: string) {
           <p class="kicker">查 詢</p>
           <h1>想查詢什麼？</h1>
           <div class="choices">
-            <button type="button" @click="router.push('/lookup')">查 籤</button>
-            <button type="button" @click="showingAlmanac = true">查 農 民 曆</button>
+            <button type="button" @click="router.push('/lookup')">
+              <img :src="fortuneIcon" alt="" />
+              <span><strong>查籤</strong><small>輸入籤號查詢</small></span>
+            </button>
+            <button type="button" @click="showingAlmanac = true">
+              <img :src="almanacIcon" alt="" />
+              <span><strong>查農民曆</strong><small>查詢適合的日子</small></span>
+            </button>
           </div>
         </template>
         <template v-else>
@@ -86,23 +94,28 @@ function dayFor(date: string) {
 </template>
 
 <style scoped>
-.query-page { position: relative; min-height: 100dvh; padding: calc(18px + env(safe-area-inset-top)) 16px calc(36px + env(safe-area-inset-bottom)); color: #3a2c22; font-family: 'Noto Serif TC', serif; }
-.sky { position: fixed; inset: 0; z-index: 0; background: radial-gradient(120% 60% at 50% 10%, rgba(255,252,242,.95), rgba(255,244,214,.7) 30%, transparent 66%), linear-gradient(180deg, #b9d3d8, #e6e0cd 44%, #fbf6ea); }
-.bar, .content { position: relative; z-index: 1; width: 100%; max-width: 640px; margin: 0 auto; }
-.bar { padding-bottom: 20px; }
-.back { border: 0; background: none; color: #7a2626; font: inherit; cursor: pointer; padding: 8px 0; }
+.query-page { position: relative; min-height: 100dvh; padding: 0 20px calc(80px + env(safe-area-inset-bottom)); color: #3a2c22; font-family: 'Noto Serif TC', serif; }
+.sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: #ece4d2 url('../../assets/images/ground2.webp') center bottom / cover no-repeat; }
+.bar, .content { position: relative; z-index: 1; width: 100%; margin: 0 auto; }
+.bar { max-width: 940px; padding: calc(26px + env(safe-area-inset-top)) 0 10px; }
+.back { border: 0; background: none; box-shadow: none; color: #5b4635; font-family: inherit; font-size: 19px; font-weight: 600; letter-spacing: .12em; cursor: pointer; padding: 6px 2px; }
 .content { padding: 0; }
-.panel { background: rgba(255,253,247,.88); border: 1px solid rgba(212,175,55,.42); border-radius: 22px; box-shadow: 0 24px 60px rgba(120,90,50,.14); padding: 38px 30px; text-align: center; }
-.kicker { margin: 0 0 10px; color: #a7832f; font-size: 13px; letter-spacing: .3em; }
-h1 { margin: 0; color: #7a2626; font-size: 26px; }
-.choices { display: grid; gap: 14px; max-width: 360px; margin: 30px auto 0; }
-.choices button { min-height: 54px; border: 1px solid #c4a457; border-radius: 14px; background: #fffaf0; color: #7a2626; font: inherit; font-size: 17px; cursor: pointer; }
+.content { max-width: 720px; }
+.panel { background: rgba(255,253,247,.82); border: 1px solid rgba(212,175,55,.42); border-radius: 22px; box-shadow: 0 24px 60px rgba(120,90,50,.14); backdrop-filter: blur(10px); padding: 40px 38px 36px; text-align: center; }
+.kicker { margin: 0 0 12px; color: #b8860b; font-size: 20px; font-weight: 900; letter-spacing: .36em; text-indent: .18em; }
+h1 { margin: 0 0 10px; color: #7a2626; font-size: clamp(28px, 4.4vw, 40px); font-weight: 900; letter-spacing: .08em; }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 28px auto 0; }
+.choices button { display: flex; align-items: center; gap: 14px; min-height: 82px; padding: .35rem 1.1rem; border: 1px solid rgba(212,175,55,.42); border-radius: 16px; background: #fffdf8; color: #3a2c22; box-shadow: 0 3px 6px rgba(120,90,50,.16); font: inherit; text-align: left; cursor: pointer; }
+.choices img { width: 68px; height: 68px; object-fit: contain; flex: none; }
+.choices strong, .choices small { display: block; }
+.choices strong { font-size: 19px; letter-spacing: .04em; }
+.choices small { margin-top: 3px; color: #5b4635; font-size: 14px; }
 .choices button:focus-visible, .ask button:focus-visible, .ask textarea:focus-visible, .back:focus-visible { outline: 3px solid #a63a3a; outline-offset: 3px; }
 .intro, .status, .summary, .source { line-height: 1.8; color: #5b4635; }
 .ask { display: grid; gap: 10px; margin-top: 24px; text-align: left; }
-.ask label { font-weight: 700; }
-.ask textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid #c4a457; border-radius: 10px; background: #fffaf0; color: #3a2c22; font: inherit; line-height: 1.6; }
-.ask button { min-height: 50px; border: 0; border-radius: 12px; background: #8f3030; color: #fff8e9; font: inherit; font-size: 16px; cursor: pointer; }
+.ask label { color: #3a2c22; font-weight: 700; }
+.ask textarea { width: 100%; resize: vertical; padding: 16px; border: 1px solid rgba(212,175,55,.42); border-radius: 16px; background: rgba(255,255,255,.85); color: #3a2c22; font: inherit; line-height: 1.8; }
+.ask button { min-height: 54px; border: 0; border-radius: 999px; background: linear-gradient(150deg, #a63a3a, #7a2626); color: #f2e2b3; box-shadow: 0 5px 0 #5a1f1f, 0 12px 28px rgba(122,38,38,.28); font: inherit; font-size: 17px; font-weight: 600; letter-spacing: .15em; cursor: pointer; }
 .ask button:disabled { opacity: .65; cursor: wait; }
 .error { color: #9b2222; line-height: 1.7; }
 .results { margin-top: 28px; text-align: left; }
@@ -114,5 +127,5 @@ h1 { margin: 0; color: #7a2626; font-size: 26px; }
 .picks b { margin-right: 9px; color: #a63a3a; }
 .lunar { display: inline-block; margin-left: 10px; color: #725d48; }
 .source { font-size: 13px; }
-@media (max-width: 640px) { .panel { padding: 30px 18px; } }
+@media (max-width: 640px) { .query-page { padding: 0 14px calc(28px + env(safe-area-inset-bottom)); } .bar { padding: calc(16px + env(safe-area-inset-top)) 0 8px; } .content { padding: 10px 0 0; } .panel { padding: 26px 20px 24px; border-radius: 18px; } .choices { grid-template-columns: 1fr; } }
 </style>
