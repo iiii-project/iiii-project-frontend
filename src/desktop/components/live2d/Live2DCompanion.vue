@@ -3,7 +3,7 @@
  * 取代原本的 <iframe> 嵌入：這裡是 live2d-frontend 角色渲染邏輯移植進 Vue 後的容器元件。
  * 只放得下「全螢幕顯示角色 + 點角色彈出聊天室」這兩件事（比照原本 pet 模式的功能範圍），
  * 沒有側邊欄/角色切換/群組對話等 window 模式才有的東西。
- * 對話沿用桌面求籤問題的瀏覽器 STT，使用者不需要開啟鍵盤輸入。
+
  * 也沒有常駐的狀態列/舉手打斷鈕——聊天室只在點角色時彈出，關掉聊天室角色還是留在畫面上。
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -35,8 +35,12 @@ const isChatOpen = ref(false)
    放在這裡呼叫，才過得了瀏覽器的 autoplay 政策。greet() 內部自己擋了只講一次，
    所以每次點開都呼叫也沒關係。 */
 function toggleChat() {
-  isChatOpen.value = !isChatOpen.value
-  if (isChatOpen.value) companion.greet()
+  if (isChatOpen.value) {
+    closeChat()
+    return
+  }
+  isChatOpen.value = true
+  companion.greet()
 }
 
 const { canvasRef } = useLive2DResize(containerRef, modelInfoRef)
@@ -115,6 +119,13 @@ async function handleSend() {
   chatDraft.value = ''
 }
 
+function onChatKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    void handleSend()
+  }
+}
+
 function closeChat() {
   if (isChatRecording.value) stopChatRecording()
   isChatOpen.value = false
@@ -150,7 +161,7 @@ onMounted(async () => {
 
   <div v-if="isChatOpen" class="live2d-chatpanel">
     <div class="live2d-chatpanel__header">
-      <span class="live2d-chatpanel__title">金鶴</span>
+      <span class="live2d-chatpanel__title">奉天小燈</span>
       <button type="button" class="live2d-chatpanel__close" title="關閉" @click="closeChat">✕</button>
     </div>
 
@@ -166,9 +177,16 @@ onMounted(async () => {
     </div>
 
     <div class="live2d-chatpanel__voice-row">
-      <div class="live2d-chatpanel__transcript" aria-live="polite">
-        {{ chatDraft || '按下麥克風，用說的和金鶴對話' }}
-      </div>
+      <textarea
+        v-model="chatDraft"
+        class="live2d-chatpanel__transcript"
+        rows="1"
+        :maxlength="CHAT_MAX_LENGTH"
+        :readonly="isChatRecording"
+        aria-label="輸入想對奉天小燈說的話"
+        placeholder="輸入訊息或按說話"
+        @keydown="onChatKeydown"
+      />
       <button
         v-if="speechSupported"
         type="button"
@@ -183,12 +201,13 @@ onMounted(async () => {
       <button
         type="button"
         class="live2d-chatpanel__send"
-        title="送出語音內容"
+        title="送出訊息"
+        aria-label="送出訊息"
         :disabled="!chatDraft.trim() || isChatRecording"
         @click="handleSend"
       >➤</button>
     </div>
-    <p v-if="chatSpeechHint" class="live2d-chatpanel__speech-hint">{{ chatSpeechHint }}</p>
+    <p v-if="chatSpeechHint && (isChatRecording || chatSpeechHint !== '正在聆聽，說完再按一次停止。')" class="live2d-chatpanel__speech-hint">{{ chatSpeechHint }}</p>
   </div>
 </template>
 
@@ -328,11 +347,21 @@ onMounted(async () => {
 .live2d-chatpanel__transcript {
   flex: 1;
   min-width: 0;
+  min-height: 38px;
+  max-height: 100px;
+  padding: 8px 10px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.9);
   color: #3a2c22;
-  font-size: 12.5px;
+  font: inherit;
+  font-size: 13px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
-  opacity: 0.8;
+  resize: vertical;
+}
+.live2d-chatpanel__transcript:focus-visible {
+  outline: 2px solid #a63a3a;
+  outline-offset: 1px;
 }
 
 .live2d-chatpanel__mic,
