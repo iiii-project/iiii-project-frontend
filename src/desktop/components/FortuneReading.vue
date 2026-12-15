@@ -13,6 +13,7 @@ interface ReadingInterpretation {
   overall_meaning?: string
   relation_to_question?: string
   suggested_actions?: string[]
+
 }
 
 const props = defineProps<{
@@ -39,6 +40,7 @@ const hasReading = computed(() =>
   Boolean(props.pending || props.interpretation?.overall_meaning || props.interpretation?.relation_to_question)
 )
 const hasActions = computed(() => Boolean(props.interpretation?.suggested_actions?.length))
+
 const hasAlmanac = computed(() => Boolean(props.sessionId && !props.interpretation?.offline))
 const hasTakeaway = computed(() => Boolean(props.shareUrl || props.offlineHint))
 const hasChat = computed(() => props.chatContext != null)
@@ -80,7 +82,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
     <article v-if="hasReading" class="block">
       <h3 class="block-title">神明指點</h3>
-      <MarkdownText v-if="interpretation?.overall_meaning" :value="interpretation.overall_meaning" />
+      <MarkdownText v-if="interpretation?.overall_meaning" class="interpretation" :value="interpretation.overall_meaning" />
       <MarkdownText v-if="interpretation?.relation_to_question" class="quote" :value="interpretation.relation_to_question" />
       <p v-if="pending && !interpretation?.overall_meaning" class="waiting">
         <span class="smoke" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -96,6 +98,7 @@ onBeforeUnmount(() => observer?.disconnect())
         </li>
       </ul>
     </article>
+
 
     <article v-if="hasAlmanac" class="block">
       <h3 class="block-title">農 民 曆</h3>
@@ -156,6 +159,12 @@ onBeforeUnmount(() => observer?.disconnect())
 /* 全域的 .markdown-text 是給深色底用的米黃字（見 assets/styles.css），
    畫在這張近白的籤卡上等於看不見。 */
 .block :deep(.markdown-text) { color: inherit; }
+.interpretation { text-align: left; overflow-wrap: anywhere; }
+.interpretation :deep(h2), .interpretation :deep(h3) { margin: 26px 0 14px; padding: 10px 14px; border-left: 3px solid #a63a3a; border-radius: 0 8px 8px 0; background: rgba(212, 175, 55, .12); color: #7a2626; font-size: calc(17px * var(--fs, 1)); line-height: 1.6; letter-spacing: .04em; }
+.interpretation :deep(h2:first-child), .interpretation :deep(h3:first-child) { margin-top: 0; }
+.interpretation :deep(p) { margin-bottom: 18px; line-height: 2; }
+.interpretation :deep(ul), .interpretation :deep(ol) { margin: 0 0 20px; padding-left: 1.4em; }
+.interpretation :deep(li) { margin-bottom: 10px; line-height: 1.9; }
 
 .block p,
 .block :deep(p),

@@ -75,7 +75,7 @@ async function searchAlmanac() {
             <p v-if="result.matched_topics.length" class="topics">查詢事項：{{ result.matched_topics.map(topic => topic.topic).join('、') }}</p>
             <p v-if="!result.recommendations.length" class="summary">{{ result.summary }}</p>
             <AlmanacMonthGrid :days="result.almanac_days" :topics="result.matched_topics" :recommendations="result.recommendations" />
-            <p class="source">查詢範圍：{{ result.start_date }} ～ {{ result.end_date }}。宜忌依 {{ result.almanac_source }} 計算，不同農民曆版本可能有差異，僅供文化參考。</p>
+            <p class="source">查詢範圍：{{ result.start_date }} ～ {{ result.end_date }}</p>
           </section>
         </template>
       </section>

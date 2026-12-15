@@ -11,6 +11,7 @@ import {
 import { toUserMessage } from '@/api/client'
 import AlmanacMonthGrid from './AlmanacMonthGrid.vue'
 
+
 const props = defineProps<{ sessionId: string; guidanceReady: boolean }>()
 
 const calendar = ref<AlmanacCalendar | null>(null)
@@ -23,7 +24,7 @@ const question = ref('')
 const days = computed<AlmanacDay[]>(() => guidance.value?.almanac_days ?? calendar.value?.almanac_days ?? [])
 const topics = computed(() => guidance.value?.matched_topics ?? calendar.value?.matched_topics ?? [])
 const askedQuestion = computed(() => guidance.value?.question ?? calendar.value?.question ?? '')
-const almanacSource = computed(() => guidance.value?.almanac_source ?? calendar.value?.almanac_source ?? '')
+
 
 function errorMessage(cause: unknown): string {
   if (axios.isAxiosError(cause)) {
@@ -99,7 +100,7 @@ onMounted(async () => {
     <section v-if="days.length" class="calendar">
       <h3>農民曆（{{ days[0].date }} ～ {{ days[days.length - 1].date }}）</h3>
       <AlmanacMonthGrid :days="days" :topics="topics" :recommendations="guidance?.recommendations ?? []" />
-      <p class="source-note">宜忌依 {{ almanacSource }} 計算，不同農民曆版本可能有差異，僅供文化參考。</p>
+
     </section>
   </div>
 </template>
@@ -115,16 +116,17 @@ h3 {
 }
 .detected { margin-bottom: 18px; }
 .detected-note { font-size: calc(14px * var(--fs, 1)); line-height: 1.95; color: rgba(58, 44, 34, 0.82); }
-.summary { font-size: calc(15px * var(--fs, 1)); line-height: 2; }
+.summary { font-size: calc(15px * var(--fs, 1)); line-height: 2; text-align: left; }
+
 
 .ask { margin: 18px auto; display: grid; gap: 10px; max-width: 420px; text-align: left; }
-.ask label { display: grid; gap: 5px; font-size: calc(13.5px * var(--fs, 1)); }
+.ask label { display: grid; gap: 5px; color: var(--ink, #3a2c22); font-size: calc(13.5px * var(--fs, 1)); }
 .ask input { padding: 9px; border: 1px solid #d8cec2; border-radius: 5px; font: inherit; }
 .ask button { justify-self: center; padding: 10px 22px; border: 0; border-radius: 5px; background: var(--jiang-hong, #a63a3a); color: #fff; font: inherit; cursor: pointer; }
 .ask button:disabled { opacity: .6; cursor: wait; }
 .calendar { margin-top: 6px; }
 
-.source-note { margin-top: 12px; font-size: calc(12.5px * var(--fs, 1)); opacity: .8; }
+
 .error { color: #a32626; }
 @media (max-width: 480px) {
 
