@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { apiClient, toUserMessage } from '@/api/client'
 import type { AlmanacGuidance } from '@/api/divinationApi'
+import AlmanacMonthGrid from '@/desktop/components/AlmanacMonthGrid.vue'
 
 const router = useRouter()
 const fortuneIcon = new URL('../../assets/images/god-of-wealth.webp', import.meta.url).href
@@ -33,9 +34,6 @@ async function searchAlmanac() {
   }
 }
 
-function dayFor(date: string) {
-  return result.value?.almanac_days.find(day => day.date === date)
-}
 </script>
 
 <template>
@@ -75,16 +73,8 @@ function dayFor(date: string) {
           <p v-if="loading" class="status" role="status">正在比對農民曆，請稍候…</p>
           <section v-if="result" class="results" aria-live="polite">
             <p v-if="result.matched_topics.length" class="topics">查詢事項：{{ result.matched_topics.map(topic => topic.topic).join('、') }}</p>
-            <p class="summary">{{ result.answer || result.summary }}</p>
-            <ul v-if="result.recommendations.length" class="picks">
-              <li v-for="item in result.recommendations" :key="item.date">
-                <strong>{{ item.date }}</strong>
-                <span v-if="dayFor(item.date)" class="lunar">{{ dayFor(item.date)?.lunar_date }}</span>
-                <p>{{ item.reason }}</p>
-                <p v-if="dayFor(item.date)"><b>宜</b>{{ dayFor(item.date)?.yi.join('、') || '無' }}</p>
-                <p v-if="dayFor(item.date)"><b>忌</b>{{ dayFor(item.date)?.ji.join('、') || '無' }}</p>
-              </li>
-            </ul>
+            <p v-if="!result.recommendations.length" class="summary">{{ result.summary }}</p>
+            <AlmanacMonthGrid :days="result.almanac_days" :topics="result.matched_topics" :recommendations="result.recommendations" />
             <p class="source">查詢範圍：{{ result.start_date }} ～ {{ result.end_date }}。宜忌依 {{ result.almanac_source }} 計算，不同農民曆版本可能有差異，僅供文化參考。</p>
           </section>
         </template>
@@ -120,12 +110,7 @@ h1 { margin: 0 0 10px; color: #7a2626; font-size: clamp(28px, 4.4vw, 40px); font
 .error { color: #9b2222; line-height: 1.7; }
 .results { margin-top: 28px; text-align: left; }
 .topics { color: #7a2626; font-weight: 700; }
-.picks { list-style: none; margin: 18px 0; padding: 0; }
-.picks li { margin-top: 12px; padding: 16px; border: 1px solid rgba(212,175,55,.45); border-radius: 12px; background: #fffaf0; line-height: 1.8; }
-.picks strong { color: #7a2626; font-size: 18px; }
-.picks p { margin: 8px 0 0; }
-.picks b { margin-right: 9px; color: #a63a3a; }
-.lunar { display: inline-block; margin-left: 10px; color: #725d48; }
+
 .source { font-size: 13px; }
 @media (max-width: 640px) { .query-page { padding: 0 14px calc(28px + env(safe-area-inset-bottom)); } .bar { padding: calc(16px + env(safe-area-inset-top)) 0 8px; } .content { padding: 10px 0 0; } .panel { padding: 26px 20px 24px; border-radius: 18px; } .choices { grid-template-columns: 1fr; } }
 </style>
