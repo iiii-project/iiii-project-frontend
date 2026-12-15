@@ -155,13 +155,13 @@ onMounted(async () => {
       @pointercancel="endSpriteDrag"
       @click="onSpriteClick"
     >
-      <img :src="lampAnimation" alt="奉天小燈" />
+      <img :src="lampAnimation" alt="小奉" />
     </button>
   </div>
 
   <div v-if="isChatOpen" class="live2d-chatpanel">
     <div class="live2d-chatpanel__header">
-      <span class="live2d-chatpanel__title">奉天小燈</span>
+      <span class="live2d-chatpanel__title">小奉</span>
       <button type="button" class="live2d-chatpanel__close" title="關閉" @click="closeChat">✕</button>
     </div>
 
@@ -183,7 +183,7 @@ onMounted(async () => {
         rows="1"
         :maxlength="CHAT_MAX_LENGTH"
         :readonly="isChatRecording"
-        aria-label="輸入想對奉天小燈說的話"
+        aria-label="輸入想對小奉說的話"
         placeholder="輸入訊息或按說話"
         @keydown="onChatKeydown"
       />

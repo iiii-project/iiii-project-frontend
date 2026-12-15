@@ -100,7 +100,7 @@ function handleMessage(message: WsMessageEvent) {
       break
     case 'error':
       waiting.value = false
-      chat.appendAIMessage('抱歉，奉天小燈這邊出了點問題，請再問一次。')
+      chat.appendAIMessage('抱歉，小奉這邊出了點問題，請再問一次。')
       chat.setForceNewMessage(true)
       break
   }
@@ -162,7 +162,7 @@ async function send(text?: string) {
   const ok = await sendWhenReady({ type: 'text-input', text: content })
   if (!ok) {
     waiting.value = false
-    chat.appendAIMessage('目前連不上奉天小燈，請稍後再試。')
+    chat.appendAIMessage('目前連不上小奉，請稍後再試。')
     chat.setForceNewMessage(true)
   }
 }
@@ -177,15 +177,15 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <section class="fortune-chat" aria-label="與奉天小燈對話">
+  <section class="fortune-chat" aria-label="與小奉對話">
     <header class="fortune-chat__head">
-      <h4>問 奉 天 小 燈</h4>
+      <h4>問 小 奉</h4>
       <span class="fortune-chat__status" :class="{ on: connected }">{{ connected ? '已連線' : '連線中…' }}</span>
     </header>
 
     <div ref="listRef" class="fortune-chat__list" aria-live="polite">
       <p v-if="!visibleMessages.length" class="fortune-chat__empty">
-        對這支籤還有疑問嗎？可以直接問奉天小燈，像聊天一樣一句一句問下去。
+        對這支籤還有疑問嗎？可以直接問小奉，像聊天一樣一句一句問下去。
       </p>
       <div
         v-for="message in visibleMessages"
@@ -193,7 +193,7 @@ function onKeydown(event: KeyboardEvent) {
         class="fortune-chat__bubble"
         :class="message.role === 'human' ? 'is-human' : 'is-ai'"
       >{{ message.content }}</div>
-      <div v-if="waiting" class="fortune-chat__bubble is-ai is-typing">奉天小燈思考中…</div>
+      <div v-if="waiting" class="fortune-chat__bubble is-ai is-typing">小奉思考中…</div>
     </div>
 
     <div v-if="suggestions?.length && !visibleMessages.length" class="fortune-chat__suggestions">
@@ -211,7 +211,7 @@ function onKeydown(event: KeyboardEvent) {
         v-model="draft"
         rows="1"
         :maxlength="MAX_LENGTH"
-        aria-label="輸入想問奉天小燈的事"
+        aria-label="輸入想問小奉的事"
         @keydown="onKeydown"
       />
       <button

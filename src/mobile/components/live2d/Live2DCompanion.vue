@@ -113,7 +113,7 @@ onMounted(async () => {
 
   <div v-if="isChatOpen" class="live2d-chatpanel">
     <div class="live2d-chatpanel__header">
-      <span class="live2d-chatpanel__title">奉天小燈</span>
+      <span class="live2d-chatpanel__title">小奉</span>
       <button type="button" class="live2d-chatpanel__close" title="關閉" @click="closeChat">✕</button>
     </div>
 
@@ -130,7 +130,7 @@ onMounted(async () => {
 
     <div class="live2d-chatpanel__voice-row">
       <div class="live2d-chatpanel__transcript" aria-live="polite">
-        {{ chatDraft || '按下麥克風，用說的和奉天小燈對話' }}
+        {{ chatDraft || '按下麥克風，用說的和小奉對話' }}
       </div>
       <button
         v-if="speechSupported"

@@ -114,7 +114,7 @@ onBeforeUnmount(() => observer?.disconnect())
     </article>
 
     <article v-if="hasChat" ref="chatSlot" class="block block-chat">
-      <h3 class="block-title">問 奉 天 小 燈</h3>
+      <h3 class="block-title">問 小 奉</h3>
       <FortuneChat v-if="chatMounted" :context="chatContext ?? ''" :suggestions="chatSuggestions" />
       <p v-else class="placeholder">對話準備中…</p>
     </article>

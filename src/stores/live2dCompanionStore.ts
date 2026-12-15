@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { sendWhenReady } from '@/live2d/websocketService'
 
-const GREETING_TEXT = '我是你的解籤助手奉天小燈，有任何問題都可以問我喔！'
+const GREETING_TEXT = '我是你的解籤助手小奉，有任何問題都可以問我喔！'
 
 /**
  * 全站共用的小夥伴開合狀態（原本是 OracleWizard.vue 內的 companionOpened/
