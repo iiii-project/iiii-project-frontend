@@ -160,8 +160,8 @@ onBeforeUnmount(() => observer?.disconnect())
    畫在這張近白的籤卡上等於看不見。 */
 .block :deep(.markdown-text) { color: inherit; }
 .interpretation { text-align: left; overflow-wrap: anywhere; }
-.interpretation :deep(h2), .interpretation :deep(h3) { margin: 26px 0 14px; padding: 10px 14px; border-left: 3px solid #a63a3a; border-radius: 0 8px 8px 0; background: rgba(212, 175, 55, .12); color: #7a2626; font-size: calc(17px * var(--fs, 1)); line-height: 1.6; letter-spacing: .04em; }
-.interpretation :deep(h2:first-child), .interpretation :deep(h3:first-child) { margin-top: 0; }
+.block .interpretation :deep(h3), .block .interpretation :deep(h4), .block .interpretation :deep(h5) { margin: 26px 0 14px; padding: 10px 14px; border-left: 3px solid #a63a3a; border-radius: 0 8px 8px 0; background: rgba(212, 175, 55, .12); color: #7a2626; font-size: calc(17px * var(--fs, 1)); line-height: 1.6; letter-spacing: .04em; }
+.block .interpretation :deep(h3:first-child), .block .interpretation :deep(h4:first-child), .block .interpretation :deep(h5:first-child) { margin-top: 0; }
 .interpretation :deep(p) { margin-bottom: 18px; line-height: 2; }
 .interpretation :deep(ul), .interpretation :deep(ol) { margin: 0 0 20px; padding-left: 1.4em; }
 .interpretation :deep(li) { margin-bottom: 10px; line-height: 1.9; }
