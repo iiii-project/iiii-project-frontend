@@ -388,7 +388,7 @@
   border:1px solid var(--gold-line); border-radius:16px; padding:14px 12px;
   background:rgba(255,255,255,0.42);
 }
-.stage-intro-step svg{ width:52px; height:52px; color:var(--ink); }
+
 .stage-intro-step h4{ margin:8px 0 4px; font-size:15px; letter-spacing:0.12em; }
 .stage-intro-step p{ font-size:12.5px; line-height:1.7; opacity:0.8; }
 .stage-intro-start{ margin-top:1.3rem; }
@@ -396,8 +396,7 @@
   .stage-intro{ padding:14px; }
   .stage-intro-card{ padding:1.2rem 1rem 1.4rem; }
   .stage-intro-steps{ grid-template-columns:1fr; gap:10px; }
-  .stage-intro-step{ display:grid; grid-template-columns:44px 1fr; gap:10px; text-align:left; align-items:center; }
-  .stage-intro-step svg{ width:44px; height:44px; grid-row:span 2; }
+  .stage-intro-step{ text-align:left; }
   .stage-intro-step h4{ margin:0; }
   .stage-intro-start{ width:100%; min-height:46px; }
 }
