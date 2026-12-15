@@ -649,7 +649,7 @@ function restart() {
         <div class="row">
           <button class="btn ghost" type="button" @click="goStep(2)">回去修改</button>
           <button v-if="isPhone" class="btn primary" type="button" @click="submit('motion')">搖 晃 手 機</button>
-          <button v-else class="btn primary" type="button" @click="submit('camera')">鏡 頭 手 勢</button>
+          <button class="btn primary" type="button" @click="submit('camera')">鏡 頭 手 勢</button>
           <button class="btn ghost" type="button" @click="submit('manual')">點 擊 操 作</button>
         </div>
       </section>
