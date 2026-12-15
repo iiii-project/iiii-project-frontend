@@ -19,6 +19,7 @@ import { useInterrupt } from '@/composables/useInterrupt'
 import { useLive2DWebSocket } from '@/composables/useLive2DWebSocket'
 import { loadCubismCore } from '@/live2d/loadCubismCore'
 import { useSpeechInput } from '@/utils/speech'
+import lampAnimation from '@/assets/images/fengtian-lamp.webp'
 
 const aiState = useAiStateStore()
 const config = useLive2DConfigStore()
@@ -39,10 +40,44 @@ function toggleChat() {
 }
 
 const { canvasRef } = useLive2DResize(containerRef, modelInfoRef)
-const { isDragging, isHovering, handlers } = useLive2DModel(modelInfoRef, canvasRef, toggleChat)
+useLive2DModel(modelInfoRef, canvasRef)
 const { addAudioTask } = useAudioTask()
 const { interrupt } = useInterrupt()
 const ws = useLive2DWebSocket({ addAudioTask })
+const spritePosition = ref({ x: 0, y: 0 })
+let pointerStart: { x: number; y: number; originX: number; originY: number } | null = null
+let spriteMoved = false
+
+function startSpriteDrag(event: PointerEvent) {
+  if (event.button !== 0) return
+  pointerStart = { x: event.clientX, y: event.clientY, originX: spritePosition.value.x, originY: spritePosition.value.y }
+  spriteMoved = false
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function moveSprite(event: PointerEvent) {
+  if (!pointerStart) return
+  const dx = event.clientX - pointerStart.x
+  const dy = event.clientY - pointerStart.y
+  if (Math.hypot(dx, dy) > 5) spriteMoved = true
+  if (!spriteMoved) return
+  const element = event.currentTarget as HTMLElement
+  const maxX = Math.max(0, window.innerWidth - element.offsetWidth - 24)
+  const minY = Math.min(0, 24 + element.offsetHeight - window.innerHeight)
+  spritePosition.value = {
+    x: Math.max(0, Math.min(maxX, pointerStart.originX + dx)),
+    y: Math.max(minY, Math.min(0, pointerStart.originY + dy))
+  }
+}
+
+function endSpriteDrag() {
+  pointerStart = null
+}
+
+function onSpriteClick() {
+  if (!spriteMoved) toggleChat()
+  spriteMoved = false
+}
 
 /* 角色講完話（回到 idle）就把表情重置回預設，避免停在講話中途的表情上。 */
 watch(
@@ -96,13 +131,21 @@ onMounted(async () => {
     id="live2d-internal-wrapper"
     class="live2d-companion-root"
     ref="containerRef"
-    :style="{ cursor: isDragging ? 'grabbing' : 'default', pointerEvents: isDragging || isHovering ? 'auto' : 'none' }"
-    @mousedown="handlers.onMousedown"
-    @mousemove="handlers.onMousemove"
-    @mouseup="handlers.onMouseup"
-    @mouseleave="handlers.onMouseleave"
   >
-    <canvas id="canvas" ref="canvasRef" class="live2d-companion-canvas" :style="{ cursor: isDragging ? 'grabbing' : 'default' }" />
+    <canvas id="canvas" ref="canvasRef" class="live2d-companion-canvas" />
+    <button
+      type="button"
+      class="companion-sprite"
+      aria-label="開啟對話"
+      :style="{ transform: `translate(${spritePosition.x}px, ${spritePosition.y}px)` }"
+      @pointerdown="startSpriteDrag"
+      @pointermove="moveSprite"
+      @pointerup="endSpriteDrag"
+      @pointercancel="endSpriteDrag"
+      @click="onSpriteClick"
+    >
+      <img :src="lampAnimation" alt="奉天小燈" />
+    </button>
   </div>
 
   <div v-if="isChatOpen" class="live2d-chatpanel">
@@ -154,9 +197,6 @@ onMounted(async () => {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  /* 預設不吃滑鼠事件，讓畫布蓋滿全螢幕時底下頁面的按鈕、連結還是點得到；
-     只有滑鼠移到角色身上（或拖曳中）才會被上面的 :style 動態切成 auto，
-     見 useLive2DModel.ts 的 isHovering。 */
   pointer-events: none;
 }
 
@@ -164,6 +204,34 @@ onMounted(async () => {
   width: 100%;
   height: 100%;
   display: block;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.companion-sprite {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 128px;
+  height: 128px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.companion-sprite:active {
+  cursor: grabbing;
+}
+
+.companion-sprite img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
 }
 
 /* ── 聊天室：點角色才彈出，溫暖紙色調 + 圓角泡泡，跟解籤頁的籤紙/金線視覺呼應 ──
@@ -171,10 +239,10 @@ onMounted(async () => {
    這裡是 Teleport 到 body 的獨立元件，CSS 變數繼承不到，所以直接寫死。） */
 .live2d-chatpanel {
   position: fixed;
-  left: 96px;
+  left: 150px;
   bottom: 16px;
   z-index: 6;
-  width: min(360px, calc(100vw - 112px));
+  width: min(360px, calc(100vw - 166px));
   max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
