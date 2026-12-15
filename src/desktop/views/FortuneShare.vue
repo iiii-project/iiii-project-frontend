@@ -30,6 +30,17 @@ const isOpened = ref(false)
 
 const fortune = computed(() => session.value?.fortune ?? null)
 const interpretation = computed(() => session.value?.interpretation ?? null)
+const chatContext = computed(() => {
+  if (!fortune.value) return ''
+  const parts = []
+  if (session.value?.question) parts.push(`使用者求籤時問的是：「${session.value.question}」。`)
+  parts.push(`抽到第 ${fortune.value.number} 籤。`)
+  if (fortune.value.poem) parts.push(`籤詩原文：${fortune.value.poem.replace(/\s+/g, ' ').trim()}`)
+  if (fortune.value.translation) parts.push(`白話：${fortune.value.translation}`)
+  if (interpretation.value?.overall_meaning) parts.push(`解籤結果：${interpretation.value.overall_meaning}`)
+  if (interpretation.value?.relation_to_question) parts.push(interpretation.value.relation_to_question)
+  return parts.join('\n')
+})
 
 /* 一進頁面就先在背景取資料——使用者還在推門的這 1.5 秒剛好拿來載入，
    門開的時候內容通常已經就緒。 */
@@ -85,6 +96,7 @@ onMounted(() => {
           :explanation="fortune.explanation"
           :interpretation="interpretation"
           :session-id="sessionId"
+          :chat-context="chatContext"
         />
       </template>
 

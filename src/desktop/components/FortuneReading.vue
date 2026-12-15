@@ -7,6 +7,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownText from '@/components/MarkdownText.vue'
 import FortuneChat from '@/desktop/components/FortuneChat.vue'
 import AlmanacGuidanceForm from '@/desktop/components/AlmanacGuidanceForm.vue'
+import { isMobileViewport } from '@/utils/device'
+import { sendWhenReady } from '@/live2d/websocketService'
+import { useLive2DCompanionStore } from '@/stores/live2dCompanionStore'
 
 interface ReadingInterpretation {
   offline?: boolean
@@ -43,7 +46,9 @@ const hasActions = computed(() => Boolean(props.interpretation?.suggested_action
 
 const hasAlmanac = computed(() => Boolean(props.sessionId && !props.interpretation?.offline))
 const hasTakeaway = computed(() => Boolean(props.shareUrl || props.offlineHint))
-const hasChat = computed(() => props.chatContext != null)
+const isMobile = isMobileViewport()
+const companion = useLive2DCompanionStore()
+const hasChat = computed(() => isMobile && props.chatContext != null)
 const hasAny = computed(
   () => hasPlain.value || hasReading.value || hasActions.value || hasAlmanac.value || hasTakeaway.value || hasChat.value
 )
@@ -51,6 +56,14 @@ const hasAny = computed(
 const chatMounted = ref(false)
 const chatSlot = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
+
+watch(
+  () => [companion.hasGreeted, props.chatContext] as const,
+  ([greeted, context]) => {
+    if (!isMobile && greeted && context) void sendWhenReady({ type: 'remember-context', text: context })
+  },
+  { immediate: true }
+)
 
 function watchSlot(el: HTMLElement | null, mounted: typeof chatMounted) {
   if (!el) return
