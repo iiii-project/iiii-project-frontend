@@ -628,6 +628,13 @@ function restart() {
 
       <!-- 步驟三：確認送出 -->
       <section v-else-if="step === 3" class="panel confide">
+        <button class="back-link" type="button" @click="goStep(2)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none"
+            stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12H5M11 5l-7 7 7 7" />
+          </svg>
+          上一步
+        </button>
         <p class="kicker">第 三 步</p>
         <h2>確認要向神明請示的內容</h2>
         <p class="lede"></p>
@@ -647,9 +654,8 @@ function restart() {
           </div>
         </dl>
         <div class="row">
-          <button class="btn ghost" type="button" @click="goStep(2)">回去修改</button>
           <button v-if="isPhone" class="btn primary" type="button" @click="submit('motion')">搖 晃 手 機</button>
-          <button class="btn primary" type="button" @click="submit('camera')">鏡 頭 手 勢</button>
+          <button v-else class="btn primary" type="button" @click="submit('camera')">A R 解 籤</button>
           <button class="btn ghost" type="button" @click="submit('manual')">點 擊 操 作</button>
         </div>
       </section>
@@ -1091,6 +1097,32 @@ body.ar-ritual-open { overflow: hidden; }
   backdrop-filter: none;
 }
 .panel.center { text-align: center; }
+/* 步驟三左上角的「← 上一步」：取代原本底部的「回去修改」按鈕 */
+.panel.confide { position: relative; }
+.back-link {
+  position: absolute;
+  top: 22px;
+  left: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  /* 全站按鈕預設帶淡陰影，這顆是純文字連結，不要那圈框 */
+  box-shadow: none;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--jiang-hong-deep);
+  cursor: pointer;
+}
+.back-link svg { flex: none; }
+.back-link:hover { opacity: 0.75; }
+@media (max-width: 640px) {
+  .back-link { top: 14px; left: 14px; font-size: 15px; }
+  .panel.confide { padding-top: 52px; }
+}
 .kicker {
   margin: 0 0 12px;
   font-size: 16px;
