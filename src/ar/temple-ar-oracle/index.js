@@ -185,6 +185,13 @@ class TempleArOracle extends HTMLElement {
     this._bwaScene.init(this._els.bwaThreeContainer);
 
     this._els.btnManualDraw.addEventListener('click', () => this._flow.completeDraw());
+    /* 點擊操作模式：直接點籤筒就抽籤（籤筒只有掛上 .tappable 時才收得到點擊）。 */
+    this._els.qianTongZone.addEventListener('click', () => {
+      // 重複點擊由 completeDraw 自己擋（state.current 已不是 draw 就直接返回）；
+      // 抽籤 API 失敗時會回到 draw，籤筒仍可再點一次重試。
+      if (!this._els.qianTongZone.classList.contains('tappable')) return;
+      this._flow.completeDraw();
+    });
     this._els.btnStageIntroStart.addEventListener('click', () => this._flow.dismissStageIntro());
     this._els.btnClickBwa.addEventListener('click', () => this._flow.castClickBwa());
 
@@ -371,6 +378,15 @@ class TempleArOracle extends HTMLElement {
       this._emit('toast', { message: error?.message || '無法開始求籤，請稍後再試' });
       throw error;
     }
+  }
+
+  /**
+   * 跳過剩下的儀式：直接播龍的轉場，結束後照常發 sequence-complete。
+   * @returns {Promise<boolean>} 是否成功開始跳過（已在最後轉場中、或擲筊進行中會回 false）
+   */
+  skip(){
+    if (!this._started || this._destroyed) return Promise.resolve(false);
+    return this._flow.skip();
   }
 
   /** 釋放所有資源（camera stream、three.js WebGL context、動畫迴圈、DOM marker）。 */

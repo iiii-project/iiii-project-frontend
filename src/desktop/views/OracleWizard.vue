@@ -76,10 +76,13 @@ interface ArInterpretation {
 interface TempleArOracleEl extends HTMLElement {
   start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean }): Promise<void>
   prepareCamera(): Promise<void>
+  skip(): Promise<boolean>
   destroy(): void
 }
 
 const arEl = ref<TempleArOracleEl | null>(null)
+// 按下「跳過」或已擲出聖筊後，龍的轉場開始播，右上角的「跳過」就收起來
+const ritualFinishing = ref(false)
 const cameraWarmup = ref(false)
 
 // 手機預設用搖手機抽籤，全程不開鏡頭；桌機維持鏡頭手勢流程。
@@ -366,6 +369,11 @@ function onArDrawComplete() {
   guideRitualStage(bwaInstruction(resolvedInputMode))
 }
 
+// 正常擲出聖筊時，引擎也會自己播龍的轉場，這時「跳過」已經沒有意義
+function onArBwaResult(event: Event) {
+  if ((event as CustomEvent<{ tier?: string }>).detail?.tier === 'sacred') ritualFinishing.value = true
+}
+
 function bindAr(el: TempleArOracleEl) {
   el.addEventListener('toast', onArToast)
   el.addEventListener('offline', onArOffline)
@@ -375,6 +383,7 @@ function bindAr(el: TempleArOracleEl) {
   el.addEventListener('input-mode-resolved', onArInputModeResolved)
   el.addEventListener('incense-complete', onArIncenseComplete)
   el.addEventListener('draw-complete', onArDrawComplete)
+  el.addEventListener('bwa-result', onArBwaResult)
 }
 
 function unbindAr() {
@@ -387,6 +396,7 @@ function unbindAr() {
     el.removeEventListener('input-mode-resolved', onArInputModeResolved)
     el.removeEventListener('incense-complete', onArIncenseComplete)
     el.removeEventListener('draw-complete', onArDrawComplete)
+    el.removeEventListener('bwa-result', onArBwaResult)
     try { el.destroy() } catch { /* 元件可能已卸載 */ }
   }
   cameraWarmup.value = false
@@ -413,6 +423,7 @@ async function submit(requestedMode: RequestedInputMode = 'camera') {
     isOffline.value = false
     resolvedInputMode = null
     ritualDismissed = false
+    ritualFinishing.value = false
     /* 注意：不能在這裡設 loadingLabel。等待動畫是 v-if="isBusy" 的獨立區塊，
        一旦 isBusy 為真，step 4 的面板整個不會被渲染，arEl 就拿不到元素。 */
     step.value = 4
@@ -447,12 +458,20 @@ async function submit(requestedMode: RequestedInputMode = 'camera') {
   }
 }
 
-function quitRitual() {
-  setBodyLock(false)
-  unbindAr()
-  arEl.value = null
-  arNotice.value = ''
-  step.value = 3
+/* 跳過：直接播龍的轉場，轉場結束後引擎照常發 sequence-complete，
+   onArComplete 就會帶到解籤結果頁（第五步）。 */
+async function skipRitual() {
+  const el = arEl.value
+  if (!el || ritualFinishing.value) return
+  ritualFinishing.value = true
+  let started = false
+  try {
+    started = await el.skip()
+  } catch {
+    started = false
+  }
+  // 沒能跳過（例如筊杯正在擲出中，那一擲本身就會進轉場）就把按鈕放回來
+  if (!started && step.value === 4) ritualFinishing.value = false
 }
 
 function restart() {
@@ -759,7 +778,7 @@ function restart() {
       <div v-if="cameraWarmup" :class="step === 4 ? 'ar-fullscreen' : 'ar-prewarm'">
         <temple-ar-oracle ref="arEl" api-base="/api/v1" transition-src="/videos/dragon.mp4"></temple-ar-oracle>
         <p v-if="step === 4 && arNotice" class="ar-toast">{{ arNotice }}</p>
-        <button v-if="step === 4" class="ar-exit" type="button" @click="quitRitual">離開儀式</button>
+        <button v-if="step === 4 && !ritualFinishing" class="ar-exit" type="button" @click="skipRitual">跳 過</button>
       </div>
     </Teleport>
   </div>

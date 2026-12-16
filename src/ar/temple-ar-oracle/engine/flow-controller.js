@@ -271,6 +271,83 @@ export function createFlowController({
     pendingInterpret = null;
   }
 
+  /* ── 「跳過」用的共用狀態 ──
+     prayerPromise：同一場只送一次 prayer-complete（跳過與正常流程可能同時要送）。
+     drawPromise：抽籤請求進行中時，跳過要等它回來，不能再抽一次。
+     skipping：跳過開始後，正常流程裡還在路上的場景切換一律不再生效。
+     finalStarted：聖筊後的龍轉場已排定，跳過就不必（也不能）再做一次。 */
+  let prayerPromise = null;
+  let drawPromise = null;
+  let skipping = false;
+  let finalStarted = false;
+
+  function ensurePrayer() {
+    if (!prayerPromise) {
+      prayerPromise = api.prayer(state.sessionId).catch((error) => {
+        prayerPromise = null;
+        throw error;
+      });
+    }
+    return prayerPromise;
+  }
+
+  function startFinalTransition(pending) {
+    finalStarted = true;
+    playOracleTransition(els, finishAfter(pending), transitionLoadHooks);
+  }
+
+  /* 跳過整段儀式：在背景補完「祈求→抽籤→擲筊（聖筊）」，直接播龍的轉場，
+     轉場結束後照常發 sequence-complete，宿主就會切到解籤結果頁。
+     後端擲筊規則是一次聖筊即允准，非聖筊時重抽再擲（最多試幾輪）。 */
+  async function skip() {
+    if (skipping || finalStarted || state.bwaTossing) return false;
+    skipping = true;
+    hideStageIntro();
+    mobileShake.stop();
+    gestureEngine.resetShakeProgress();
+    els.qianStick?.classList.add("hidden");
+    [els.sceneIncense, els.sceneDraw, els.sceneBwa].forEach((s) =>
+      s.classList.add("hidden"),
+    );
+    els.bwaResultPanel?.classList.add("hidden");
+    state.bwaTossing = true;
+    try {
+      // 場次還在建立中（剛按下開始就跳過）：等它建立好，最多 15 秒
+      const waitUntil = Date.now() + 15000;
+      while (state.current === "creating" && Date.now() < waitUntil) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (state.current === "creating" || !state.sessionId) {
+        throw new Error("求籤尚未準備好，請稍後再試");
+      }
+      state.current = "transition";
+      await ensurePrayer();
+      if (drawPromise) await drawPromise.catch(() => undefined);
+      if (!state.currentFortune) {
+        state.currentFortune = await api.draw(state.sessionId);
+      }
+      let result = await takeCast();
+      for (let i = 0; !result.confirmed && i < 5; i++) {
+        if (result.result !== "sheng") {
+          state.currentFortune = await api.draw(state.sessionId);
+        }
+        pendingCast = null;
+        result = await takeCast();
+      }
+      if (!result.confirmed) throw new Error("無法完成擲筊，請再試一次");
+      emit("draw-skipped", { fortune: state.currentFortune });
+      startFinalTransition(startInterpretOnce());
+      return true;
+    } catch (error) {
+      skipping = false;
+      state.bwaTossing = false;
+      emit("toast", { message: error?.message || "無法跳過，請再試一次" });
+      // 回到抽籤畫面讓使用者照正常流程繼續
+      if (state.sessionId && state.current !== "creating") showScene("draw");
+      return false;
+    }
+  }
+
   function prefetchCast() {
     if (!state.sessionId || pendingCast) return;
     const request = api.blocks(state.sessionId).then((result) => {
@@ -362,7 +439,11 @@ export function createFlowController({
   };
 
   function showScene(name) {
-    const activate = () => activateScene(name);
+    // 已經按了跳過：正常流程裡還在路上的場景切換一律作廢
+    if (skipping) return;
+    const activate = () => {
+      if (!skipping) activateScene(name);
+    };
     if (!presentStageIntro(name, activate)) activate();
   }
 
@@ -432,15 +513,8 @@ export function createFlowController({
           ],
         };
       }
-      return {
-        title: "擲　筊　請　示",
-        lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
-        action: "開 始 擲 筊",
-        steps: [
-          { title: "點擊筊杯", text: "直接點擊畫面中的筊杯即可擲出。" },
-          { title: "聖筊成立", text: "擲出聖筊即完成請示；其他結果會重新抽籤。" },
-        ],
-      };
+      // 點擊／搖晃手機模式不擋教學頁，直接進擲筊畫面（畫面上已有「點擊筊杯」提示）。
+      return null;
     }
     return null;
   }
@@ -541,13 +615,12 @@ export function createFlowController({
              : useMobileShake
                ? "未開啟動作感測，可直接抽籤。"
                  : "請雙手搖動籤筒";
+      // 點擊操作模式：直接點籤筒抽籤，不另外顯示按鈕（點擊由 index.js 處理）。
+      els.qianTongZone.classList.toggle("tappable", state.resolvedMode === "manual");
       // 手機正常流程只透過搖動抽籤；僅在感測器不可用時才顯示直接抽籤備援。
       els.btnManualDraw.classList.toggle(
         "hidden",
-        !(
-          state.resolvedMode === "manual" ||
-          (useMobileShake && !state.mobileShakeReady)
-        ),
+        !(useMobileShake && !state.mobileShakeReady),
       );
       els.btnManualDraw.textContent = useMobileShake
         ? "直 接 抽 籤"
@@ -595,7 +668,7 @@ export function createFlowController({
     if (state.current !== "incense") return;
     state.current = "transition";
     try {
-      await api.prayer(state.sessionId);
+      await ensurePrayer();
       emit("incense-complete");
       playInkTransition(els, () => showScene("draw"));
     } catch (error) {
@@ -623,22 +696,32 @@ export function createFlowController({
       els.drawHint.textContent = "籤條正在自動抽出…";
       await new Promise((resolve) => setTimeout(resolve, 420));
     }
+    // 動畫期間按了跳過：抽籤交給 skip()，這裡不能再抽一次
+    if (skipping) return;
 
     const rect = els.qianStick.getBoundingClientRect();
     const cx = rect.left + rect.width / 2,
       cy = rect.top;
     els.qianStick.classList.add("punch");
      flashOnce();
+    const request = api.draw(state.sessionId);
+    drawPromise = request;
     try {
-      state.currentFortune = await api.draw(state.sessionId);
+      state.currentFortune = await request;
+      if (skipping) return; // 跳過已接手，後面的轉場與語音提示都不需要了
       emit("draw-complete", { fortune: state.currentFortune });
-      setTimeout(() => playInkTransition(els, () => showScene("bwa")), 700);
+      setTimeout(() => {
+        if (!skipping) playInkTransition(els, () => showScene("bwa"));
+      }, 700);
     } catch (error) {
+      if (skipping) return;
       state.current = "draw";
       state.drawSubState = "shake";
       gestureEngine.resetShakeProgress();
       gestureEngine.resetDrawReveal();
       emit("toast", { message: error.message || "無法抽籤，請再試一次" });
+    } finally {
+      if (drawPromise === request) drawPromise = null;
     }
   }
 
@@ -758,15 +841,8 @@ export function createFlowController({
         els.bwaThreeContainer.classList.remove("tossable");
         /* 解籤與過場並行：不等 interpret 回來就先播影片，
            影片播到揭曉點時才會合（見 finishAfter）。 */
-        setTimeout(
-          () =>
-            playOracleTransition(
-              els,
-              finishAfter(pending),
-              transitionLoadHooks,
-            ),
-          1200,
-        );
+        finalStarted = true;
+        setTimeout(() => startFinalTransition(pending), 1200);
       } else {
         if (result.result === "sheng") {
           els.bwaResultTitle.textContent = `第 ${result.attempt_number} 次聖筊`;
@@ -825,11 +901,8 @@ export function createFlowController({
          pending 是擲筊結果剛回來時就發出的那一份請求（見 tossBwa）。
          bwaTossing 在這裡先不解鎖，要等 finishAfter(pending) 真正跑完
          （interpret 回來或逾時、要離開擲筊場景時）才解鎖，見 finishAfter 定義處。 */
-      setTimeout(
-        () =>
-          playOracleTransition(els, finishAfter(pending), transitionLoadHooks),
-        1200,
-      );
+      finalStarted = true;
+      setTimeout(() => startFinalTransition(pending), 1200);
     } else if (result?.result === "sheng") {
       els.bwaResultTitle.textContent = `第 ${result.attempt_number} 次聖筊`;
       els.bwaResultDesc.textContent = `請再連續取得 ${result.remaining_attempts} 次聖筊。`;
@@ -926,7 +999,12 @@ export function createFlowController({
     state.sessionId = session.session_id;
     state.shareToken = session.share_token;
     state.interpretation = null;
+    state.currentFortune = null;
     resetCastPrefetch();
+    prayerPromise = null;
+    drawPromise = null;
+    skipping = false;
+    finalStarted = false;
 
     const mobile = isMobileDevice();
 
@@ -941,7 +1019,7 @@ export function createFlowController({
         motionGranted: state.mobileShakeReady,
         forced: true,
       });
-      await api.prayer(state.sessionId);
+      await ensurePrayer();
       showScene("draw");
       if (!state.mobileShakeReady)
         emit("toast", { message: "這個裝置沒有動作感測，已提供直接抽籤。" });
@@ -951,7 +1029,7 @@ export function createFlowController({
     if (requestedMode === "manual") {
       state.resolvedMode = "manual";
       emit("input-mode-resolved", { mode: "manual" });
-      await api.prayer(state.sessionId);
+      await ensurePrayer();
       showScene("draw");
       return;
     }
@@ -973,7 +1051,7 @@ export function createFlowController({
             motionGranted: state.mobileShakeReady,
             fallbackFrom: "camera",
           });
-          await api.prayer(state.sessionId);
+          await ensurePrayer();
           showScene("draw");
           emit("toast", {
             message: state.mobileShakeReady
@@ -994,7 +1072,7 @@ export function createFlowController({
         mode: "motion",
         motionGranted: state.mobileShakeReady,
       });
-      await api.prayer(state.sessionId);
+      await ensurePrayer();
       showScene("draw");
       if (!state.mobileShakeReady)
         emit("toast", { message: "未開啟動作感測，已提供直接抽籤。" });
@@ -1025,7 +1103,7 @@ export function createFlowController({
           ? "鏡頭權限已被拒絕，已切換為手動抽籤。"
           : "無法啟動鏡頭，已切換為手動抽籤。",
       });
-      await api.prayer(state.sessionId);
+      await ensurePrayer();
       showScene("draw");
     }
   }
@@ -1037,6 +1115,7 @@ export function createFlowController({
     dismissStageIntro,
     completeIncense,
     completeDraw,
+    skip,
     tossBwa,
     castClickBwa,
     gradeTier,
