@@ -3,7 +3,7 @@
  * 取代原本的 <iframe> 嵌入：這裡是 live2d-frontend 角色渲染邏輯移植進 Vue 後的容器元件。
  * 只放得下「全螢幕顯示角色 + 點角色彈出聊天室」這兩件事（比照原本 pet 模式的功能範圍），
  * 沒有側邊欄/角色切換/群組對話等 window 模式才有的東西。
- * 沒有語音輸入（STT 已移除）：只能用打字跟金鶴對話，回覆用 TTS 念出來。
+
  * 也沒有常駐的狀態列/舉手打斷鈕——聊天室只在點角色時彈出，關掉聊天室角色還是留在畫面上。
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -18,6 +18,8 @@ import { useAudioTask } from '@/composables/useAudioTask'
 import { useInterrupt } from '@/composables/useInterrupt'
 import { useLive2DWebSocket } from '@/composables/useLive2DWebSocket'
 import { loadCubismCore } from '@/live2d/loadCubismCore'
+import { useSpeechInput } from '@/utils/speech'
+import lampAnimation from '@/assets/images/fengtian-lamp.webp'
 
 const aiState = useAiStateStore()
 const config = useLive2DConfigStore()
@@ -33,15 +35,53 @@ const isChatOpen = ref(false)
    放在這裡呼叫，才過得了瀏覽器的 autoplay 政策。greet() 內部自己擋了只講一次，
    所以每次點開都呼叫也沒關係。 */
 function toggleChat() {
-  isChatOpen.value = !isChatOpen.value
-  if (isChatOpen.value) companion.greet()
+  if (isChatOpen.value) {
+    closeChat()
+    return
+  }
+  isChatOpen.value = true
+  companion.greet()
 }
 
 const { canvasRef } = useLive2DResize(containerRef, modelInfoRef)
-const { isDragging, isHovering, handlers } = useLive2DModel(modelInfoRef, canvasRef, toggleChat)
+useLive2DModel(modelInfoRef, canvasRef)
 const { addAudioTask } = useAudioTask()
 const { interrupt } = useInterrupt()
 const ws = useLive2DWebSocket({ addAudioTask })
+const spritePosition = ref({ x: 0, y: 0 })
+let pointerStart: { x: number; y: number; originX: number; originY: number } | null = null
+let spriteMoved = false
+
+function startSpriteDrag(event: PointerEvent) {
+  if (event.button !== 0) return
+  pointerStart = { x: event.clientX, y: event.clientY, originX: spritePosition.value.x, originY: spritePosition.value.y }
+  spriteMoved = false
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function moveSprite(event: PointerEvent) {
+  if (!pointerStart) return
+  const dx = event.clientX - pointerStart.x
+  const dy = event.clientY - pointerStart.y
+  if (Math.hypot(dx, dy) > 5) spriteMoved = true
+  if (!spriteMoved) return
+  const element = event.currentTarget as HTMLElement
+  const maxX = Math.max(0, window.innerWidth - element.offsetWidth - 24)
+  const minY = Math.min(0, 24 + element.offsetHeight - window.innerHeight)
+  spritePosition.value = {
+    x: Math.max(0, Math.min(maxX, pointerStart.originX + dx)),
+    y: Math.max(minY, Math.min(0, pointerStart.originY + dy))
+  }
+}
+
+function endSpriteDrag() {
+  pointerStart = null
+}
+
+function onSpriteClick() {
+  if (!spriteMoved) toggleChat()
+  spriteMoved = false
+}
 
 /* 角色講完話（回到 idle）就把表情重置回預設，避免停在講話中途的表情上。 */
 watch(
@@ -53,28 +93,41 @@ watch(
   }
 )
 
-const inputValue = ref('')
-const isComposing = ref(false)
+const chatDraft = ref('')
+const CHAT_MAX_LENGTH = 500
+
+const {
+  supported: speechSupported,
+  isRecording: isChatRecording,
+  hint: chatSpeechHint,
+  stop: stopChatRecording,
+  toggle: toggleChatRecording
+} = useSpeechInput({
+  get: () => chatDraft.value,
+  set: (value) => { chatDraft.value = value },
+  maxLength: CHAT_MAX_LENGTH
+})
 
 async function handleSend() {
-  const text = inputValue.value.trim()
+  const text = chatDraft.value.trim()
   if (!text) return
+  if (isChatRecording.value) return
   if (aiState.aiState === 'thinking-speaking') interrupt()
 
   chat.appendHumanMessage(text)
   ws.sendMessage({ type: 'text-input', text })
-  inputValue.value = ''
+  chatDraft.value = ''
 }
 
-function handleKeyPress(e: KeyboardEvent) {
-  if (isComposing.value) return
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault()
-    handleSend()
+function onChatKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    void handleSend()
   }
 }
 
 function closeChat() {
+  if (isChatRecording.value) stopChatRecording()
   isChatOpen.value = false
 }
 
@@ -89,18 +142,26 @@ onMounted(async () => {
     id="live2d-internal-wrapper"
     class="live2d-companion-root"
     ref="containerRef"
-    :style="{ cursor: isDragging ? 'grabbing' : 'default', pointerEvents: isDragging || isHovering ? 'auto' : 'none' }"
-    @mousedown="handlers.onMousedown"
-    @mousemove="handlers.onMousemove"
-    @mouseup="handlers.onMouseup"
-    @mouseleave="handlers.onMouseleave"
   >
-    <canvas id="canvas" ref="canvasRef" class="live2d-companion-canvas" :style="{ cursor: isDragging ? 'grabbing' : 'default' }" />
+    <canvas id="canvas" ref="canvasRef" class="live2d-companion-canvas" />
+    <button
+      type="button"
+      class="companion-sprite"
+      aria-label="開啟對話"
+      :style="{ transform: `translate(${spritePosition.x}px, ${spritePosition.y}px)` }"
+      @pointerdown="startSpriteDrag"
+      @pointermove="moveSprite"
+      @pointerup="endSpriteDrag"
+      @pointercancel="endSpriteDrag"
+      @click="onSpriteClick"
+    >
+      <img :src="lampAnimation" alt="小奉" />
+    </button>
   </div>
 
   <div v-if="isChatOpen" class="live2d-chatpanel">
     <div class="live2d-chatpanel__header">
-      <span class="live2d-chatpanel__title">金鶴</span>
+      <span class="live2d-chatpanel__title">小奉</span>
       <button type="button" class="live2d-chatpanel__close" title="關閉" @click="closeChat">✕</button>
     </div>
 
@@ -115,17 +176,38 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="live2d-chatpanel__input-row">
-      <input
-        v-model="inputValue"
-        class="live2d-chatpanel__input"
-        placeholder="想問金鶴什麼呢？"
-        @keydown="handleKeyPress"
-        @compositionstart="isComposing = true"
-        @compositionend="isComposing = false"
+    <div class="live2d-chatpanel__voice-row">
+      <textarea
+        v-model="chatDraft"
+        class="live2d-chatpanel__transcript"
+        rows="1"
+        :maxlength="CHAT_MAX_LENGTH"
+        :readonly="isChatRecording"
+        aria-label="輸入想對小奉說的話"
+        placeholder="輸入訊息或按說話"
+        @keydown="onChatKeydown"
       />
-      <button type="button" class="live2d-chatpanel__send" title="送出" @click="handleSend">➤</button>
+      <button
+        v-if="speechSupported"
+        type="button"
+        class="live2d-chatpanel__mic"
+        :class="{ on: isChatRecording }"
+        :aria-pressed="isChatRecording"
+        title="語音輸入"
+        @click="toggleChatRecording"
+      >
+        {{ isChatRecording ? '停止' : '說話' }}
+      </button>
+      <button
+        type="button"
+        class="live2d-chatpanel__send"
+        title="送出訊息"
+        aria-label="送出訊息"
+        :disabled="!chatDraft.trim() || isChatRecording"
+        @click="handleSend"
+      >➤</button>
     </div>
+    <p v-if="chatSpeechHint && (isChatRecording || chatSpeechHint !== '正在聆聽，說完再按一次停止。')" class="live2d-chatpanel__speech-hint">{{ chatSpeechHint }}</p>
   </div>
 </template>
 
@@ -134,9 +216,6 @@ onMounted(async () => {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  /* 預設不吃滑鼠事件，讓畫布蓋滿全螢幕時底下頁面的按鈕、連結還是點得到；
-     只有滑鼠移到角色身上（或拖曳中）才會被上面的 :style 動態切成 auto，
-     見 useLive2DModel.ts 的 isHovering。 */
   pointer-events: none;
 }
 
@@ -144,6 +223,34 @@ onMounted(async () => {
   width: 100%;
   height: 100%;
   display: block;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.companion-sprite {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 128px;
+  height: 128px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.companion-sprite:active {
+  cursor: grabbing;
+}
+
+.companion-sprite img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
 }
 
 /* ── 聊天室：點角色才彈出，溫暖紙色調 + 圓角泡泡，跟解籤頁的籤紙/金線視覺呼應 ──
@@ -151,10 +258,10 @@ onMounted(async () => {
    這裡是 Teleport 到 body 的獨立元件，CSS 變數繼承不到，所以直接寫死。） */
 .live2d-chatpanel {
   position: fixed;
-  left: 96px;
+  left: 150px;
   bottom: 16px;
   z-index: 6;
-  width: min(360px, calc(100vw - 112px));
+  width: min(360px, calc(100vw - 166px));
   max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
@@ -228,35 +335,36 @@ onMounted(async () => {
   border-radius: 14px 14px 14px 4px;
 }
 
-.live2d-chatpanel__input-row {
+.live2d-chatpanel__voice-row {
   display: flex;
+  align-items: center;
   gap: 6px;
   padding: 10px 12px;
   border-top: 1px solid rgba(212, 175, 55, 0.35);
   flex: 0 0 auto;
 }
 
-.live2d-chatpanel__input {
+.live2d-chatpanel__transcript {
   flex: 1;
   min-width: 0;
-  border: 1px solid rgba(212, 175, 55, 0.5);
-  background: rgba(255, 253, 244, 0.94);
+  min-height: 38px;
+  max-height: 100px;
+  padding: 8px 10px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.9);
   color: #3a2c22;
-  border-radius: 999px;
-  padding: 7px 13px;
-  font-size: 12.5px;
-  font-family: inherit;
-  outline: none;
-  box-shadow: inset 0 1px 2px rgba(120, 60, 40, 0.08);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
 }
-.live2d-chatpanel__input::placeholder {
-  color: rgba(91, 70, 53, 0.55);
-}
-.live2d-chatpanel__input:focus {
-  border-color: #d4af37;
-  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.22);
+.live2d-chatpanel__transcript:focus-visible {
+  outline: 2px solid #a63a3a;
+  outline-offset: 1px;
 }
 
+.live2d-chatpanel__mic,
 .live2d-chatpanel__send {
   flex: 0 0 auto;
   border: 1px solid rgba(255, 253, 240, 0.4);
@@ -269,10 +377,34 @@ onMounted(async () => {
   cursor: pointer;
   transition: transform 0.15s ease;
 }
+.live2d-chatpanel__mic {
+  width: auto;
+  min-width: 48px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.live2d-chatpanel__mic.on {
+  background: #7a2626;
+  animation: live2d-mic-pulse 1s ease-in-out infinite;
+}
+.live2d-chatpanel__send:disabled,
+.live2d-chatpanel__mic:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
 .live2d-chatpanel__send:hover {
   transform: scale(1.06);
 }
 .live2d-chatpanel__send:active {
   transform: scale(0.94);
+}
+.live2d-chatpanel__speech-hint {
+  margin: -4px 12px 9px;
+  color: rgba(91, 70, 53, 0.78);
+  font-size: 11px;
+  line-height: 1.5;
+}
+@keyframes live2d-mic-pulse {
+  50% { box-shadow: 0 0 0 4px rgba(166, 58, 58, 0.2); }
 }
 </style>

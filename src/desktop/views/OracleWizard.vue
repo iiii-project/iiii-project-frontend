@@ -11,6 +11,13 @@ import FortunePoem from '@/desktop/components/FortunePoem.vue'
 import FortuneReading from '@/desktop/components/FortuneReading.vue'
 // 註冊 <temple-ar-oracle>（插香 → 搖籤 → 擲筊 的 AR 引擎）
 import '@/ar/temple-ar-oracle/index.js'
+// AR 引擎目前維持 JavaScript 模組，這兩個匯出只負責啟動資源預載入。
+// @ts-ignore -- JavaScript AR 模組沒有另外維護 declaration file
+import { preloadBwaModel } from '@/ar/temple-ar-oracle/engine/bwa-scene.js'
+// @ts-ignore -- JavaScript AR 模組沒有另外維護 declaration file
+import { preloadVideoAsset } from '@/ar/temple-ar-oracle/engine/flow-controller.js'
+// @ts-ignore 純 JS 模組，沒有型別宣告
+import { isMobileDevice } from '@/ar/temple-ar-oracle/engine/mobile-shake.js'
 import { sendWhenReady } from '@/live2d/websocketService'
 import { useLive2DCompanionStore } from '@/stores/live2dCompanionStore'
 
@@ -39,6 +46,15 @@ const CATEGORIES: { value: Category; label: string; icon: string; hint: string; 
   { value: 'other', label: '其他心事', icon: godOfWealthIcon, hint: '任何想問的事', arLabel: '綜合運勢' }
 ]
 
+/* 使用 divination-api.js 的分類名稱作為 key，讓問題提示與實際送出的分類保持一致。 */
+const QUESTION_PLACEHOLDERS: Record<string, string> = {
+  '健康平安': '例：最近身體健康需要注意什麼？',
+  '家庭生活': '例：今年家人相處和家庭運勢如何？',
+  '工作事業': '例：今年工作事業發展如何？',
+  '感情婚姻': '例：我的感情姻緣今年會有什麼發展？',
+  '綜合運勢': '例：今年整體運勢如何？'
+}
+
 const STEPS = ['選方向', '說心事', '確認送出']
 const QUESTION_MAX = 200
 
@@ -58,16 +74,21 @@ interface ArInterpretation {
   offline?: boolean
 }
 interface TempleArOracleEl extends HTMLElement {
-  start(options: { question?: string; category?: string; inputMode?: string }): Promise<void>
-  next(): void
+  start(options: { question?: string; category?: string; inputMode?: string; motionAccessGranted?: boolean }): Promise<void>
+  prepareCamera(): Promise<void>
   destroy(): void
 }
 
 const arEl = ref<TempleArOracleEl | null>(null)
+const cameraWarmup = ref(false)
+
+// 手機預設用搖手機抽籤，全程不開鏡頭；桌機維持鏡頭手勢流程。
+const isPhone = isMobileDevice()
 const arNotice = ref('')
 const isOffline = ref(false)
 const fortune = ref<ArFortune | null>(null)
 const interpretation = ref<ArInterpretation | null>(null)
+const almanacSessionId = ref<string | null>(null)
 
 // Live2D 小夥伴現在是掛在 App.vue 的全站浮動元件（見 Live2DCompanionWidget.vue），
 // 這裡只留籤詩相關的記憶邏輯，開合狀態改由 live2dCompanionStore 全域管理。
@@ -75,6 +96,9 @@ const companionStore = useLive2DCompanionStore()
 
 const isBusy = computed(() => loadingLabel.value !== '')
 const chosen = computed(() => CATEGORIES.find((item) => item.value === category.value) ?? null)
+const questionPlaceholder = computed(
+  () => QUESTION_PLACEHOLDERS[chosen.value?.arLabel ?? ''] ?? '例：今年整體運勢如何？'
+)
 
 /* ── 入場雲霧：承接首頁捲起的那團霧，在這裡向外飄散 ── */
 const enterWisps = Array.from({ length: 12 }, (_, index) => {
@@ -110,6 +134,14 @@ const {
 })
 
 onMounted(() => {
+  // 儀式頁一進入就先準備後面會用到的筊杯模型與影片，避免抽籤完成後
+  // 才第一次下載／解析資源，造成切到擲筊場景時卡頓。
+  void preloadBwaModel().catch((error: unknown) => {
+    console.warn('[OracleWizard] 筊杯模型預載入失敗，稍後將再次嘗試', error)
+  })
+  ;['/videos/dragon.mp4', '/videos/oracle-transition.mov', '/videos/tutorial.mp4']
+    .forEach((src) => preloadVideoAsset(src))
+
   // 雲霧散盡後把整層移除，之後就不再佔用繪圖資源
   mistTimer = window.setTimeout(() => (showEnterMist.value = false), 900)
 })
@@ -128,6 +160,7 @@ function goStep(next: number) {
 function chooseCategory(value: Category) {
   errorMessage.value = ''
   category.value = value
+  cameraWarmup.value = true
 }
 
 // 不打字也能繼續：沒寫就以所選方向請示
@@ -137,6 +170,20 @@ const askedQuestion = computed(() => {
   return `想請示關於${chosen.value?.label ?? '心中'}的事`
 })
 const hasTypedQuestion = computed(() => question.value.trim().length > 0)
+
+async function requestMotionAccess(): Promise<boolean> {
+  if (!('DeviceMotionEvent' in window)) return false
+  const MotionEvent = window.DeviceMotionEvent as typeof DeviceMotionEvent & {
+    requestPermission?: () => Promise<'granted' | 'denied'>
+  }
+  try {
+    return typeof MotionEvent.requestPermission === 'function'
+      ? await MotionEvent.requestPermission() === 'granted'
+      : true
+  } catch {
+    return false
+  }
+}
 
 function confirmQuestion() {
   if (isRecording.value) stopRecording()
@@ -153,7 +200,12 @@ function onArToast(event: Event) {
 }
 
 function onArOffline(event: Event) {
-  const detail = (event as CustomEvent<{ message?: string }>).detail
+  const detail = (event as CustomEvent<{ message?: string; online?: boolean }>).detail
+  if (detail?.online) {
+    isOffline.value = false
+    arNotice.value = ''
+    return
+  }
   isOffline.value = true
   if (detail?.message) arNotice.value = detail.message
 }
@@ -203,6 +255,7 @@ function buildFortuneContext(fortune: ArFortune | null, interpretation: ArInterp
   parts.push(`使用者剛才求籤時問的是：「${askedQuestion.value}」。`)
   if (fortune) {
     parts.push(`抽到第 ${fortune.no} 籤${fortune.grade ? `，${fortune.grade}` : ''}。`)
+    if (fortune.poem) parts.push(`籤詩原文：${fortune.poem.replace(/\s+/g, ' ').trim()}`)
   }
   if (interpretation?.overall_meaning) parts.push(interpretation.overall_meaning)
   if (interpretation?.relation_to_question) parts.push(interpretation.relation_to_question)
@@ -214,6 +267,16 @@ function buildFortuneContext(fortune: ArFortune | null, interpretation: ArInterp
   }
   return parts.join(' ').trim()
 }
+
+/* 結果頁「問金鶴」對話區用的上下文：籤詩一出來就先送，解籤補進來後再更新一次。 */
+const chatContext = computed(() =>
+  step.value === 5 && fortune.value ? buildFortuneContext(fortune.value, interpretation.value) : ''
+)
+const chatSuggestions = [
+  '這支籤對我問的事有什麼建議？',
+  '籤詩的意思可以再講白話一點嗎？',
+  '接下來我要特別注意什麼？'
+]
 
 /* 通用招呼語已經搬進 live2dCompanionStore（小夥伴變全站元件後不再是籤詩頁專屬）。
    這裡只負責：小夥伴已經打過招呼、且這輪籤詩解籤資料到齊時，把內容悄悄寫進角色記憶——
@@ -229,17 +292,19 @@ watch(
 
 function onArComplete(event: Event) {
   const detail = (event as CustomEvent<{ sessionId?: string; fortune?: ArFortune; interpretation?: ArInterpretation }>).detail
+  almanacSessionId.value = detail?.sessionId ?? null
   fortune.value = detail?.fortune ?? null
   interpretation.value = detail?.interpretation ?? null
   waitingInterpretation.value = !detail?.interpretation
   if (detail?.interpretation?.offline) isOffline.value = true
+  unbindAr()
   setBodyLock(false)
   step.value = 5
   void buildShareQr(detail?.sessionId ?? '')
 
   // 一進解籤頁面就先唸籤詩本身（原文），不是等 AI 解籤——解籤通常還要再等 ~21 秒
   // 才會透過 onArInterpretation 補進來，籤詩原文這時候已經有了，先讓角色唸給使用者聽。
-  if (fortune.value?.poem) {
+  if (fortune.value?.poem && !isPhone) {
     sendWhenReady({ type: 'speak-text', text: fortune.value.poem })
   }
 }
@@ -248,9 +313,10 @@ function onArComplete(event: Event) {
    <temple-ar-oracle> 其實會發 8 種事件，這裡另外接的 3 個（input-mode-resolved／
    incense-complete／draw-complete）原本沒人在聽，正好是「進燒香」「進抽籤」
    「進擲筊」這三個階段轉換點。文案依 input-mode-resolved 給的模式分桌面／手機：
-   camera（桌面鏡頭手勢）才會經過燒香，motion（手機搖動）跟 manual（桌面鏡頭
-   失敗退成點擊）都直接跳過燒香、從抽籤開始。 */
+   camera 會經過燒香，motion（使用者手動選擇）與 manual（鏡頭失敗備援）
+   都直接跳過燒香、從抽籤開始。 */
 type ArInputMode = 'camera' | 'motion' | 'manual'
+type RequestedInputMode = 'camera' | 'motion' | 'manual'
 let resolvedInputMode: ArInputMode | null = null
 let ritualDismissed = false
 
@@ -262,19 +328,21 @@ watch(
 )
 
 function guideRitualStage(text: string) {
-  if (ritualDismissed) return
+  // 手機不顯示 Live2D 角色，沒有人會播這段語音
+  if (ritualDismissed || isPhone) return
   companionStore.open()
   sendWhenReady({ type: 'speak-text', text })
 }
 
 function drawInstruction(mode: ArInputMode | null): string {
+  if (mode === 'manual') return '點擊畫面上的按鈕，就可以抽籤囉。'
   return mode === 'motion'
     ? '接下來搖一搖手機，就可以抽籤囉。'
-    : '搖一搖籤筒，或是直接點擊籤條，就可以抽出籤囉。'
+    : '讓雙手進入鏡頭，持續 2 秒就可以抽出籤囉。'
 }
 
 function bwaInstruction(mode: ArInputMode | null): string {
-  return mode === 'motion'
+  return mode !== 'camera'
     ? '接下來點擊螢幕，就可以擲筊囉。'
     : '把雙手捧著筊杯，然後向上拋出去。'
 }
@@ -311,21 +379,23 @@ function bindAr(el: TempleArOracleEl) {
 
 function unbindAr() {
   const el = arEl.value
-  if (!el) return
-  el.removeEventListener('toast', onArToast)
-  el.removeEventListener('offline', onArOffline)
-  el.removeEventListener('sequence-complete', onArComplete)
-  el.removeEventListener('interpretation-ready', onArInterpretation)
-  el.removeEventListener('input-mode-resolved', onArInputModeResolved)
-  el.removeEventListener('incense-complete', onArIncenseComplete)
-  el.removeEventListener('draw-complete', onArDrawComplete)
-  try { el.destroy() } catch { /* 元件可能已卸載 */ }
+  if (el) {
+    el.removeEventListener('toast', onArToast)
+    el.removeEventListener('offline', onArOffline)
+    el.removeEventListener('sequence-complete', onArComplete)
+    el.removeEventListener('interpretation-ready', onArInterpretation)
+    el.removeEventListener('input-mode-resolved', onArInputModeResolved)
+    el.removeEventListener('incense-complete', onArIncenseComplete)
+    el.removeEventListener('draw-complete', onArDrawComplete)
+    try { el.destroy() } catch { /* 元件可能已卸載 */ }
+  }
+  cameraWarmup.value = false
 }
 
 // 收集完成 → 進入 AR 儀式
 let isSubmitting = false
 
-async function submit() {
+async function submit(requestedMode: RequestedInputMode = 'camera') {
   /* isBusy 目前恆為 false（loadingLabel 從未被賦值，見上面 99 行），單靠它擋不住
      連點——button 從 DOM 移除是等 Vue 下一輪渲染，兩次 click 事件仍可能在那之前
      都進到這裡，各自呼叫一次 api.create()。isSubmitting 是同步旗標，在事件迴圈
@@ -333,13 +403,21 @@ async function submit() {
   if (isSubmitting || isBusy.value) return
   isSubmitting = true
   try {
+    // motion 模式需要在這個按鈕事件裡先取得 iOS 動作感測權限；結果會
+    // 傳給 AR 引擎，避免切換畫面或等待 API 後失去使用者手勢資格。
+    const motionAccessGranted = requestedMode === 'motion'
+      ? await requestMotionAccess()
+      : undefined
     errorMessage.value = ''
     arNotice.value = ''
+    isOffline.value = false
     resolvedInputMode = null
     ritualDismissed = false
     /* 注意：不能在這裡設 loadingLabel。等待動畫是 v-if="isBusy" 的獨立區塊，
        一旦 isBusy 為真，step 4 的面板整個不會被渲染，arEl 就拿不到元素。 */
     step.value = 4
+    // 離開儀式後再送出時 AR 元件已被卸載，這裡確保它重新掛載。
+    cameraWarmup.value = true
     await nextTick()
     const el = arEl.value
     if (!el) {
@@ -349,12 +427,17 @@ async function submit() {
     bindAr(el)
     setBodyLock(true)
     try {
-      /* 只有電腦版：一律 auto，先試鏡頭手勢，失敗才降級成點擊。 */
-      await el.start({
-        question: askedQuestion.value,
-        category: chosen.value?.arLabel ?? '綜合運勢',
-        inputMode: 'auto'
-      })
+       if (requestedMode === 'camera') {
+         // 使用者按下開始求籤的手勢中先預熱鏡頭與 MediaPipe；API 建立和畫面
+         // 轉換期間模型可以在背景準備好，進入誠心場景時不必再等初始化。
+         void el.prepareCamera().catch(() => undefined)
+       }
+       await el.start({
+         question: askedQuestion.value,
+         category: chosen.value?.arLabel ?? '綜合運勢',
+         inputMode: requestedMode,
+         motionAccessGranted
+       })
     } catch (error) {
       // 引擎本身已對後端錯誤做離線降級，這裡只處理連引擎都起不來的情況
       errorMessage.value = error instanceof Error ? error.message : '無法開始求籤，請稍後再試。'
@@ -362,13 +445,6 @@ async function submit() {
   } finally {
     isSubmitting = false
   }
-}
-
-/* 「下一步」：手勢做不出來（或懶得做）時，把儀式往前推一步。
-   引擎會依目前階段走跟手勢成功時一樣的流程（見 flow-controller.js 的 advance），
-   正在過場或擲筊動畫進行中按了沒有作用。 */
-function nextRitualStep() {
-  arEl.value?.next()
 }
 
 function quitRitual() {
@@ -381,6 +457,7 @@ function quitRitual() {
 
 function restart() {
   unbindAr()
+  almanacSessionId.value = null
   fortune.value = null
   interpretation.value = null
   isOffline.value = false
@@ -480,7 +557,7 @@ function restart() {
       <section v-else-if="step === 1" class="panel intro">
         <p class="kicker">第 一 步</p>
         <h2>今天想請示哪一方面？</h2>
-        <p class="lede">先讓神明知道你要問的方向，指點才會落在心坎上。</p>
+        <p class="lede">選擇想詢問的問題種類</p>
         <div class="choice-list">
           <button
             v-for="item in CATEGORIES"
@@ -508,7 +585,7 @@ function restart() {
         <p class="kicker">第 二 步 </p>
         <h2>想跟神明說什麼？</h2>
         <p class="lede">
-          像在神明面前稟告一樣，說清楚人、事、時間，解籤會更貼近你的處境。
+          說明你想詢問的問題
         </p>
         <div class="ask-wrap" :class="{ recording: isRecording }">
           <textarea
@@ -516,7 +593,7 @@ function restart() {
             class="ask"
             rows="5"
             :maxlength="QUESTION_MAX"
-            placeholder="例：今年運勢是否順利，能否心想事成？"
+            :placeholder="questionPlaceholder"
           ></textarea>
         </div>
         <div class="ask-tools">
@@ -553,7 +630,7 @@ function restart() {
       <section v-else-if="step === 3" class="panel confide">
         <p class="kicker">第 三 步</p>
         <h2>確認要向神明請示的內容</h2>
-        <p class="lede">再看一次，確定沒問題就誠心送出。</p>
+        <p class="lede"></p>
         <!-- 掃碼把籤帶走 -->
 
         <dl class="summary">
@@ -571,7 +648,9 @@ function restart() {
         </dl>
         <div class="row">
           <button class="btn ghost" type="button" @click="goStep(2)">回去修改</button>
-          <button class="btn primary" type="button" @click="submit">誠 心 送 出</button>
+          <button v-if="isPhone" class="btn primary" type="button" @click="submit('motion')">搖 晃 手 機</button>
+          <button class="btn primary" type="button" @click="submit('camera')">鏡 頭 手 勢</button>
+          <button class="btn ghost" type="button" @click="submit('manual')">點 擊 操 作</button>
         </div>
       </section>
 
@@ -584,9 +663,8 @@ function restart() {
         <p class="lede">請在全螢幕畫面中完成合十、搖籤與擲筊。</p>
       </section>
 
-      <!-- 步驟五：籤詩與解籤。
-           籤詩自己一欄（逐字落下），白話與解籤收進右欄的分頁——
-           解籤動輒好幾百字，全部貼成一長條沒有人會讀完。 -->
+      <!-- 步驟五：籤詩與解籤。籤詩在最上面，底下依序是白話、神明指點、
+           農民曆與問金鶴，使用者一路往下滑就能讀完。 -->
       <section v-else class="panel result" :style="scaleStyle">
         <p class="kicker">第 五 步 · 神 明 回 應</p>
         <p v-if="isOffline" class="ar-notice offline">
@@ -594,7 +672,7 @@ function restart() {
         </p>
 
         <div class="result-grid">
-          <!-- 左：這支籤本身 -->
+          <!-- 上：這支籤本身 -->
           <div v-if="fortune" class="fortune-paper">
             <FortunePoem
               variant="paper"
@@ -604,13 +682,16 @@ function restart() {
             />
           </div>
 
-          <!-- 右：讀的部分 -->
+          <!-- 下：讀的部分 -->
           <div class="result-side">
             <FortuneReading
               :translation="fortune?.explain"
               :explanation="fortune?.modern"
               :interpretation="interpretation"
+              :session-id="almanacSessionId"
               :pending="waitingInterpretation"
+              :chat-context="chatContext"
+              :chat-suggestions="chatSuggestions"
             />
 
             <div v-if="canShare" class="take-away">
@@ -635,7 +716,6 @@ function restart() {
                 :data="{
                   number: fortune.no,
                   ganzhi: fortune.ganzhi,
-                  level: fortune.grade,
                   poem: fortune.poem,
                   note: fortune.modern || fortune.explain,
                   shareUrl: canShare ? shareUrl : null
@@ -670,13 +750,10 @@ function restart() {
 
     <!-- AR 儀式全螢幕層 -->
     <Teleport to="body">
-      <div v-if="step === 4" class="ar-fullscreen">
+      <div v-if="cameraWarmup" :class="step === 4 ? 'ar-fullscreen' : 'ar-prewarm'">
         <temple-ar-oracle ref="arEl" api-base="/api/v1" transition-src="/videos/dragon.mp4"></temple-ar-oracle>
-        <p v-if="arNotice" class="ar-toast">{{ arNotice }}</p>
-        <div class="ar-actions">
-          <button class="ar-btn ar-next" type="button" @click="nextRitualStep">下一步</button>
-          <button class="ar-btn ar-exit" type="button" @click="quitRitual">離開儀式</button>
-        </div>
+        <p v-if="step === 4 && arNotice" class="ar-toast">{{ arNotice }}</p>
+        <button v-if="step === 4" class="ar-exit" type="button" @click="quitRitual">離開儀式</button>
       </div>
     </Teleport>
   </div>
@@ -693,6 +770,18 @@ body.ar-ritual-open { overflow: hidden; }
   z-index: 60;
   background: #120d0a;
 }
+
+/* 分類選定後先預熱相機與 MediaPipe，但在正式進入儀式前完全不露出
+   AR 畫面與人物；這段隱藏層仍讓 video/WASM/去背模型持續準備。 */
+.ar-prewarm {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
 .ar-fullscreen temple-ar-oracle {
   display: block;
   width: 100%;
@@ -701,16 +790,11 @@ body.ar-ritual-open { overflow: hidden; }
   --jiang-hong: #a63a3a;
   --ink: #3a2c22;
 }
-/* 右上角按鈕列：「下一步」在左、「離開儀式」在右（離開鈕位置不變） */
-.ar-actions {
+.ar-exit {
   position: fixed;
   top: calc(14px + env(safe-area-inset-top));
   right: 14px;
   z-index: 80;
-  display: flex;
-  gap: 10px;
-}
-.ar-btn {
   padding: 9px 18px;
   border: 1px solid rgba(212, 175, 55, 0.5);
   border-radius: 999px;
@@ -721,11 +805,6 @@ body.ar-ritual-open { overflow: hidden; }
   letter-spacing: 0.16em;
   cursor: pointer;
   backdrop-filter: blur(6px);
-}
-/* 「下一步」用朱紅底色跟旁邊的「離開儀式」區分，避免手忙腳亂時按錯 */
-.ar-next {
-  background: rgba(166, 58, 58, 0.85);
-  border-color: rgba(212, 175, 55, 0.8);
 }
 .ar-toast {
   position: fixed;
@@ -1212,15 +1291,15 @@ body.ar-ritual-open { overflow: hidden; }
 .ar-notice.offline { background: rgba(166, 58, 58, 0.1); border-color: rgba(166, 58, 58, 0.3); }
 
 /* ── 籤詩與解籤 ──
-   看籤這一步比前面幾步寬：左邊掛籤紙、右邊讀解籤，兩欄並排才不會變成
-   要一直往下捲的長條。 */
+   籤紙放最上面，解籤內容接在底下，整頁只有一條閱讀動線。 */
 .panel.result { max-width: none; }
 .result-grid {
   display: grid;
-  grid-template-columns: minmax(280px, 0.86fr) minmax(0, 1.14fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
-  margin-top: 18px;
+  margin: 18px auto 0;
+  max-width: 860px;
 }
 /* 籤紙：像掛起來的一張紙 */
 .fortune-paper {
@@ -1510,6 +1589,38 @@ body.ar-ritual-open { overflow: hidden; }
   .btn:active, .choice-row:active { transform: scale(0.99); }
 }
 
+/* 1920×1080 是桌面展示的基準尺寸：縮小外框與文字的留白，讓分類、
+   問題與確認內容在一次視窗內完整看見，不必依賴瀏覽器縮放。 */
+@media (min-width: 1440px) and (min-height: 800px) {
+  .oracle-page { padding: 0 24px 28px; }
+  .oracle-bar { max-width: 1120px; padding: 16px 0 6px; }
+  .link-btn { font-size: 16px; }
+  .steps { gap: 6px 18px; }
+  .steps li { font-size: 15px; gap: 7px; }
+  .steps i { width: 26px; height: 26px; font-size: 13px; }
+  .oracle-main { max-width: 780px; }
+  .oracle-main.wide { max-width: 1160px; }
+  .panel { padding: 28px 32px 26px; border-radius: 18px; }
+  .kicker { margin-bottom: 8px; font-size: 13px; }
+  .panel h2 { margin-bottom: 7px; font-size: clamp(21px, 2.2vw, 27px); }
+  .lede { margin-bottom: 18px; font-size: 13px; line-height: 1.75; }
+  .choice-list { gap: 9px; }
+  .choice-row { min-height: 68px; gap: 11px; padding: 0.25rem 0.9rem; border-radius: 12px; }
+  .choice-row.selected { padding: calc(0.7rem - 1px) calc(0.9rem - 1px); }
+  .choice-icon { width: 54px; height: 54px; }
+  .choice-label { font-size: 16px; }
+  .choice-desc { margin-top: 1px; font-size: 12px; }
+  .choice-check { width: 24px; height: 24px; font-size: 13px; }
+  .ask { min-height: 118px; padding: 13px 16px; font-size: 15px; line-height: 1.7; }
+  .ask-tools { margin-top: 8px; }
+  .mic { padding: 8px 18px 8px 13px; }
+  .row { gap: 10px; margin-top: 18px; }
+  .btn { padding: 13px 32px; font-size: 15px; }
+  .summary > div { padding: 0.55rem 0.2rem; }
+  .summary dt { font-size: 13px; }
+  .summary dd { font-size: 15px; line-height: 1.65; }
+}
+
 @media (max-width: 640px) {
   /* 手機只留一層 14px 的邊界，內容才不會被三層 padding 擠成細長條 */
   .oracle-page {
@@ -1522,6 +1633,7 @@ body.ar-ritual-open { overflow: hidden; }
     gap: 12px;
   }
   .oracle-main {
+    width: 100%;
     max-width: none;
     margin: 0;
     padding: 10px 0 0;

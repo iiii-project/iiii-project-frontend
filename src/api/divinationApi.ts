@@ -1,6 +1,5 @@
 import { apiClient } from './client'
 import type {
-  BlockCast,
   Category,
   Fortune,
   DivinationSession,
@@ -53,68 +52,11 @@ export async function createDivination(payload: {
   return unwrap(data)
 }
 
-export async function completePrayer(sessionId: string): Promise<DivinationSession> {
-  const { data } = await apiClient.post<ApiResponse<DivinationSession> | DivinationSession>(
-    `/divinations/${sessionId}/prayer-complete/`
-  )
-  return unwrap(data)
-}
-
-export async function drawFortune(sessionId: string): Promise<DivinationSession> {
-  const { data } = await apiClient.post<ApiResponse<DivinationSession> | DivinationSession>(
-    `/divinations/${sessionId}/draw/`
-  )
-  return unwrap(data)
-}
-
-export async function castBlocks(sessionId: string): Promise<BlockCast> {
-  const { data } = await apiClient.post<ApiResponse<BlockCast> | BlockCast>(`/divinations/${sessionId}/blocks/`)
-  return unwrap(data)
-}
-
 export async function interpretFortune(sessionId: string): Promise<DivinationSession & { interpretation: Interpretation }> {
   const { data } = await apiClient.post<
     ApiResponse<DivinationSession & { interpretation: Interpretation }> | (DivinationSession & { interpretation: Interpretation })
   >(
     `/divinations/${sessionId}/interpret/`
-  )
-  return unwrap(data)
-}
-
-export async function interpretFortuneWithContext(
-  sessionId: string,
-  payload: {
-    question: string
-    category: Category
-    categories: Category[]
-    divination_result?: Record<string, unknown>
-  }
-): Promise<DivinationSession & { interpretation: Interpretation }> {
-  const { category, ...requestBody } = payload
-  const { data } = await apiClient.post<
-    ApiResponse<DivinationSession & { interpretation: Interpretation }> | (DivinationSession & { interpretation: Interpretation })
-  >(
-    `/divinations/${sessionId}/interpret/`,
-    requestBody
-  )
-  return unwrap(data)
-}
-
-export async function sendChat(sessionId: string, message: string): Promise<{
-  reply: unknown
-  remaining_messages: number
-}> {
-  const { data } = await apiClient.post<
-    ApiResponse<{
-      reply: unknown
-      remaining_messages: number
-    }> | {
-      reply: unknown
-      remaining_messages: number
-    }
-  >(
-    `/divinations/${sessionId}/chat/`,
-    { message }
   )
   return unwrap(data)
 }
@@ -135,6 +77,56 @@ export async function deleteHistoryItem(sessionId: string): Promise<void> {
 export async function getDivination(sessionId: string): Promise<DivinationSession> {
   const { data } = await apiClient.get<ApiResponse<DivinationSession> | DivinationSession>(
     `/divinations/${sessionId}/`
+  )
+  return unwrap(data)
+}
+
+
+export interface AlmanacDay {
+  date: string
+  lunar_date: string
+  yi: string[]
+  ji: string[]
+}
+
+export interface AlmanacTopic {
+  topic: string
+  keywords: string[]
+  terms: string[]
+}
+
+export interface AlmanacCalendar {
+  question: string
+  start_date: string
+  end_date: string
+  almanac_days: AlmanacDay[]
+  almanac_source: string
+  matched_topics: AlmanacTopic[]
+}
+
+export interface AlmanacGuidance {
+  question: string
+  start_date: string
+  end_date: string
+  almanac_days: AlmanacDay[]
+  almanac_source: string
+  matched_topics: AlmanacTopic[]
+  summary: string
+  answer: string
+  recommendations: { date: string; reason: string }[]
+}
+
+/* 農民曆本體與關鍵字偵測結果：不經 LLM，進頁面就能先顯示。 */
+export async function getAlmanacCalendar(sessionId: string, days = 90): Promise<AlmanacCalendar> {
+  const { data } = await apiClient.get<ApiResponse<AlmanacCalendar> | AlmanacCalendar>(
+    `/divinations/${sessionId}/almanac-guidance/`, { params: { days } }
+  )
+  return unwrap(data)
+}
+
+export async function getAlmanacGuidance(sessionId: string, payload?: { question?: string; start_date?: string; end_date?: string }): Promise<AlmanacGuidance> {
+  const { data } = await apiClient.post<ApiResponse<AlmanacGuidance> | AlmanacGuidance>(
+    `/divinations/${sessionId}/almanac-guidance/`, payload ?? {}
   )
   return unwrap(data)
 }

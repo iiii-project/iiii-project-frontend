@@ -13,15 +13,6 @@
    （神像照本身已去背，直接疊在背景照上方置中即可，不需要另外合成一張圖）。 */
 const ritualOverlayBgUrl = new URL('../../assets/images/temple_background.webp', import.meta.url).href
 const ritualOverlayEmperorUrl = new URL('../../assets/images/jade.webp', import.meta.url).href
-/* 誠心默念的手部圖：兩張各自都是「左右兩隻手」在同一張圖裡，尺寸相同（已轉 WebP 縮到 900x675，顯示寬度上限 860px） */
-const handsOpenUrl = new URL('../../assets/images/hands-open.webp', import.meta.url).href
-const handsPrayUrl = new URL('../../assets/images/hands-pray.webp', import.meta.url).href
-/* 搖籤：兩手中間留有空隙的雙手圖（籤筒放進空隙）。捏取：單手、手臂從上方進入、指尖朝下。已轉 WebP：shake 1000x750（顯示上限 1000px）、pinch 760x570（顯示上限 720px）*/
-const handsShakeUrl = new URL('../../assets/images/hands-shake.webp', import.meta.url).href
-const handsPinchUrl = new URL('../../assets/images/hands-pinch.webp', import.meta.url).href
-/* 擲筊：雙手捧著（筊杯放在手心凹處）與雙手拋擲。方形圖，已轉 WebP 900x900（顯示寬度上限 900px） */
-const handsCupUrl = new URL('../../assets/images/hands-cup.webp', import.meta.url).href
-const handsTossUrl = new URL('../../assets/images/hands-toss.webp', import.meta.url).href
 
 export function renderTemplate() {
   return `
@@ -57,7 +48,6 @@ export function renderTemplate() {
     </svg>
   </div>
 
-  <canvas id="particle_canvas"></canvas>
   <div class="flash-white" id="flash"></div>
   <div class="screen-darken" id="darken"></div>
 
@@ -73,18 +63,24 @@ export function renderTemplate() {
   <video id="oracle-transition-video" muted playsinline preload="auto" aria-hidden="true"></video>
   <div id="transition-overlay"><div class="ink-blot"></div><div class="gold-ring"></div></div>
 
+  <!-- 階段教學頁：合十／抽籤／擲筊每個階段開始前都先說明該怎麼做 -->
+  <div id="stage-intro" class="stage-intro hidden" role="dialog" aria-modal="true" aria-labelledby="stage-intro-title">
+    <div class="glass-card stage-intro-card fade-in">
+      <p class="stage-intro-eyebrow">HOW TO PLAY · 六十甲子籤</p>
+      <h2 id="stage-intro-title" class="ritual-title"></h2>
+      <div class="hairline mt-4"></div>
+      <p id="stage-intro-lede" class="stage-intro-lede"></p>
+      <div id="stage-intro-steps" class="stage-intro-steps"></div>
+      <button id="btn-stage-intro-start" class="btn-line stage-intro-start" type="button"></button>
+    </div>
+  </div>
+
   <!-- ============ 畫面零：誠心機制（插香 / 合十默念）============ -->
   <div id="scene-incense" class="scene">
     <div class="glass-card ritual-card text-center fade-in absolute ar-top-10">
       <h1 class="ritual-title">誠　心　默　念</h1>
       <div class="hairline mt-4"></div>
       <p id="incense-hint" class="text-13px-md-sm mt-4 opacity-80 tracking-015em font-light">請雙手合十，於心中默念所求之事</p>
-    </div>
-    <!-- 手部示意圖：預設「雙手在兩側」，偵測到合十時淡入「雙手合十」。兩張同時放在 DOM 裡預先載入，
-         只切 opacity（見 gesture-engine.js 的 updatePrayImage）。 -->
-    <div id="incense-hands" aria-hidden="true">
-      <img id="incense-hands-open" class="incense-hands-img on" src="${handsOpenUrl}" alt="" decoding="async" />
-      <img id="incense-hands-pray" class="incense-hands-img" src="${handsPrayUrl}" alt="" decoding="async" />
     </div>
     <div id="incense-anchor">
       <div id="incense-progress-ring"></div>
@@ -97,41 +93,45 @@ export function renderTemplate() {
     <div class="glass-card ritual-card text-center fade-in">
       <h1 class="ritual-title">祈　願　抽　籤</h1>
       <div class="hairline mt-4"></div>
-      <p id="draw-hint" class="text-13px-md-sm mt-4 opacity-80 tracking-015em font-light">請握拳握住籤筒，或雙手上下搖晃</p>
+       <p id="draw-hint" class="text-13px-md-sm mt-4 opacity-80 tracking-015em font-light">請雙手搖動籤筒</p>
       <button id="btn-manual-draw" class="btn-line mt-4 hidden" type="button">點 擊 抽 籤</button>
     </div>
 
-    <!-- 搖籤舞台：手部圖 + 籤筒放在同一個容器裡，搖晃時整個容器一起做 transform 上下抖動。
-         籤筒在下層、手部圖在上層，手指才會蓋在筒身邊緣，看起來像手握著籤筒。 -->
-    <div id="draw-stage">
     <div id="qian-tong-zone">
       <div id="shake-progress-ring"></div>
       <div id="qian-tong">
-        <svg viewBox="0 0 200 340" xmlns="http://www.w3.org/2000/svg">
+        <svg viewBox="0 0 200 360" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f2e2b3"/><stop offset="45%" stop-color="#d4af37"/><stop offset="100%" stop-color="#8a6a24"/></linearGradient>
             <linearGradient id="lacquerGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#3a1216"/><stop offset="38%" stop-color="#8a2b32"/><stop offset="52%" stop-color="#7a2229"/><stop offset="100%" stop-color="#2c0e11"/></linearGradient>
             <linearGradient id="bambooGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#f0dca0"/><stop offset="50%" stop-color="#c99a5f"/><stop offset="100%" stop-color="#8a5a30"/></linearGradient>
           </defs>
-          <g opacity="0.9">
-            <path d="M100,304 C96,318 96,330 100,344" stroke="#8a2b32" stroke-width="3" fill="none"/>
-            <path d="M92,306 L92,338 M100,308 L100,344 M108,306 L108,338" stroke="#7a2229" stroke-width="2.5" stroke-linecap="round"/>
-            <circle cx="100" cy="304" r="6" fill="url(#goldGrad)"/>
+          <!-- 流蘇：原本是幾條長短不一又被 viewBox 下緣切斷的細線，改成結+收口的穗 -->
+          <g opacity="0.92">
+            <path d="M100,300 L100,312" stroke="#8a2b32" stroke-width="3" stroke-linecap="round" fill="none"/>
+            <path d="M86,316 C86,310 114,310 114,316 L108,344 C104,350 96,350 92,344 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.45)" stroke-width="1"/>
+            <path d="M93,320 L92,340 M100,320 L100,342 M107,320 L108,340" stroke="rgba(0,0,0,0.3)" stroke-width="1.6" stroke-linecap="round"/>
+            <ellipse cx="100" cy="314" rx="15" ry="5" fill="url(#goldGrad)"/>
+            <circle cx="100" cy="305" r="6" fill="url(#goldGrad)"/>
           </g>
-          <ellipse cx="100" cy="300" rx="66" ry="13" fill="url(#lacquerGrad)" stroke="var(--gold)" stroke-width="1.5"/>
-          <ellipse cx="100" cy="296" rx="58" ry="10" fill="none" stroke="url(#goldGrad)" stroke-width="1.5" opacity="0.8"/>
-          <path d="M38,96 C38,78 162,78 162,96 L167,288 C167,302 33,302 33,288 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.55)" stroke-width="1.5"/>
-          <ellipse cx="100" cy="152" rx="61" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
-          <ellipse cx="100" cy="232" rx="63" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
-          <text x="100" y="196" text-anchor="middle" font-size="26" fill="url(#goldGrad)" opacity="0.5" font-family="'Noto Serif TC', serif">籤</text>
-          <ellipse cx="100" cy="96" rx="62" ry="14" fill="url(#goldGrad)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
-          <ellipse cx="100" cy="94" rx="52" ry="10" fill="#241a12"/>
+          <ellipse cx="100" cy="300" rx="70" ry="14" fill="url(#lacquerGrad)" stroke="url(#goldGrad)" stroke-width="1.5"/>
+          <ellipse cx="100" cy="295" rx="60" ry="10" fill="none" stroke="url(#goldGrad)" stroke-width="1.5" opacity="0.8"/>
+          <!-- 筒身底部的弧度加深並壓進底座，避免筒身與底座之間出現硬切的縫 -->
+          <path d="M36,98 C36,80 164,80 164,98 L169,286 C169,301 31,301 31,286 Z" fill="url(#lacquerGrad)" stroke="rgba(212,175,55,0.55)" stroke-width="1.5"/>
+          <ellipse cx="100" cy="154" rx="60" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
+          <ellipse cx="100" cy="234" rx="63" ry="7" fill="none" stroke="url(#goldGrad)" stroke-width="2" stroke-dasharray="3 6" opacity="0.85"/>
+          <text x="100" y="198" text-anchor="middle" font-size="26" fill="url(#goldGrad)" opacity="0.5" font-family="'Noto Serif TC', serif">籤</text>
+          <!-- 筒口：金緣要比內口大一圈才看得出是筒口，原本兩個橢圓幾乎同寬，只剩一個黑洞 -->
+          <ellipse cx="100" cy="98" rx="67" ry="16" fill="url(#goldGrad)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+          <ellipse cx="100" cy="99" rx="55" ry="11" fill="#241a12"/>
+          <ellipse cx="100" cy="97" rx="55" ry="11" fill="none" stroke="url(#goldGrad)" stroke-width="1.2" opacity="0.55"/>
+          <!-- 籤條下端收進內口範圍內，看起來才是插在筒裡而不是貼在筒口上 -->
           <g id="sticks">
-            <g class="stick" data-idx="0" data-cx="73.5"><rect x="70" y="8" width="7" height="92" rx="3" fill="url(#bambooGrad)" transform="rotate(-9 70 100)"/><circle cx="73.5" cy="10" r="4" fill="var(--gold)"/></g>
-            <g class="stick" data-idx="1" data-cx="87.5"><rect x="84" y="0" width="7" height="98" rx="3" fill="url(#bambooGrad)" transform="rotate(-3 84 98)"/><circle cx="87.5" cy="2" r="4" fill="#c94b40"/></g>
-            <g class="stick" data-idx="2" data-cx="103.5"><rect x="100" y="4" width="7" height="94" rx="3" fill="url(#bambooGrad)" transform="rotate(4 100 98)"/><circle cx="103.5" cy="6" r="4" fill="var(--gold)"/></g>
-            <g class="stick" data-idx="3" data-cx="119.5"><rect x="116" y="10" width="7" height="90" rx="3" fill="url(#bambooGrad)" transform="rotate(10 116 100)"/><circle cx="119.5" cy="12" r="4" fill="#c94b40"/></g>
-            <g class="stick" data-idx="4" data-cx="131.5"><rect x="128" y="18" width="7" height="82" rx="3" fill="url(#bambooGrad)" transform="rotate(15 128 100)"/><circle cx="131.5" cy="20" r="4" fill="var(--gold)"/></g>
+            <g class="stick" data-idx="0" data-cx="73.5"><rect x="70" y="8" width="7" height="96" rx="3" fill="url(#bambooGrad)" transform="rotate(-9 70 104)"/><circle cx="73.5" cy="10" r="4" fill="url(#goldGrad)"/></g>
+            <g class="stick" data-idx="1" data-cx="87.5"><rect x="84" y="0" width="7" height="104" rx="3" fill="url(#bambooGrad)" transform="rotate(-3 84 104)"/><circle cx="87.5" cy="2" r="4" fill="#c94b40"/></g>
+            <g class="stick" data-idx="2" data-cx="103.5"><rect x="100" y="4" width="7" height="100" rx="3" fill="url(#bambooGrad)" transform="rotate(4 100 104)"/><circle cx="103.5" cy="6" r="4" fill="url(#goldGrad)"/></g>
+            <g class="stick" data-idx="3" data-cx="119.5"><rect x="116" y="10" width="7" height="94" rx="3" fill="url(#bambooGrad)" transform="rotate(10 116 104)"/><circle cx="119.5" cy="12" r="4" fill="#c94b40"/></g>
+            <g class="stick" data-idx="4" data-cx="131.5"><rect x="128" y="18" width="7" height="86" rx="3" fill="url(#bambooGrad)" transform="rotate(15 128 104)"/><circle cx="131.5" cy="20" r="4" fill="url(#goldGrad)"/></g>
           </g>
         </svg>
       </div>
@@ -144,16 +144,6 @@ export function renderTemplate() {
         <div class="stick-tip"></div>
       </div>
     </div>
-    <img id="draw-hands-shake" class="draw-hands-img" src="${handsShakeUrl}" alt="" decoding="async" />
-    </div>
-
-    <!-- 捏取的手：搖出命中籤後從上方滑入，指尖對準命中籤枝頂端（位置由 gesture-engine.js 量測後寫入
-         --target-x / --target-y）。手往上滑動觸發後，這隻手與籤枝一起上移再淡出。 -->
-    <div id="draw-pinch-clip" aria-hidden="true">
-      <div id="draw-pinch">
-        <img id="draw-pinch-img" src="${handsPinchUrl}" alt="" decoding="async" />
-      </div>
-    </div>
   </div>
 
   <!-- ============ 畫面二：捧筊與拋擲 ============ -->
@@ -161,16 +151,8 @@ export function renderTemplate() {
     <div class="glass-card ritual-card absolute ar-top-7vh text-center fade-in">
       <h2 class="ritual-title">擲　筊　請　示</h2>
       <div class="hairline mt-4"></div>
-      <p id="bwa-hint" class="text-13px-md-sm mt-4 opacity-80 tracking-015em font-light">請握拳抓住筊杯，往下一丟即可擲出</p>
+      <p id="bwa-hint" class="text-13px-md-sm mt-4 opacity-80 tracking-015em font-light">請雙手捧住筊杯，向上拋出</p>
       <button id="btn-click-bwa" class="btn-line mt-4 hidden" type="button">擲　筊</button>
-    </div>
-
-    <!-- 手部圖：進場顯示「捧著」，擲出時切成「拋擲」，筊杯動畫結束後淡出。兩張預先載入、只切 opacity。
-         #bwa-cup-anchor 標出「手心凹處」的位置（--cup-x/--cup-y），3D 筊杯閒置時就放在這裡（見 bwa-scene.js 的 setPalmAnchor）。 -->
-    <div id="bwa-hands" aria-hidden="true">
-      <img id="bwa-hands-cup" class="bwa-hands-img on" src="${handsCupUrl}" alt="" decoding="async" />
-      <img id="bwa-hands-toss" class="bwa-hands-img" src="${handsTossUrl}" alt="" decoding="async" />
-      <div id="bwa-cup-anchor"></div>
     </div>
 
     <!-- 筊杯以 Three.js 即時 3D 渲染（真實光照 + 陰影 + PBR 材質），取代先前的 2D 卡片翻轉 -->

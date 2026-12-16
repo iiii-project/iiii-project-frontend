@@ -34,7 +34,6 @@
        這一段在前面討論就已經先跟你確認過）。
    ========================================================================= */
 import { isMobileDevice } from "./mobile-shake.js";
-import { spawnLightBurst, screenShakeOnce } from "./particle-system.js";
 
 /* 領籤過場：播放自製的 5.12 秒動畫（龍銜籤送到眼前）。
    影片沒進版控（.gitignore），所以一定要能在缺檔時自動退回墨染過場——
@@ -47,6 +46,21 @@ export const ORACLE_TRANSITION_SRC = "/videos/oracle-transition.mov";
 const ORACLE_TRANSITION_MS = 5120; // 素材長度（拿不到 metadata 時的備用值）
 const REVEAL_LEAD_MS = 350; // 影片剩這麼久時才揭曉籤詩，讓最後一格溶進結果頁
 const HARD_CAP_EXTRA_MS = 2500; // 影片真的卡死時的保險
+const preloadedVideos = new Map();
+
+/* 在儀式頁一載入就建立隱藏的 video loader，讓瀏覽器先把影片放進 HTTP
+   cache／解碼管線；真正播放時仍使用模板裡的 video 元素。 */
+export function preloadVideoAsset(src) {
+  if (typeof document === "undefined" || !src || preloadedVideos.has(src)) return;
+  const video = document.createElement("video");
+  video.preload = "auto";
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute("aria-hidden", "true");
+  video.src = src;
+  video.load();
+  preloadedVideos.set(src, video);
+}
 
 export function preloadOracleTransition(els, options = {}) {
   const video = els.transitionVideo;
@@ -195,11 +209,9 @@ export function createFlowController({
   api,
   gestureEngine,
   bwaScene,
-  particleSystem,
-  audioEngine,
+   audioEngine,
   mobileShake,
-  rootEl,
-  emit,
+   emit,
   transitionSrc,
 }) {
   /* 解籤（AI 生成）通常是整段流程裡最慢的一步。原本是「先等 interpret 回來，
@@ -246,10 +258,8 @@ export function createFlowController({
   let pendingCast = null; // 這一輪擲筊結果（Promise）
   let pendingInterpret = null; // 這一輪的解籤請求（Promise），只發一次
 
-  /* 神明實景疊加：插香/抽籤/擲筊三階段各自進場先完全不透明蓋住鏡頭，
-     維持這裡列的秒數之後才淡化，讓使用者透過半透明畫面看到自己（見 showScene）。 */
-  const RITUAL_OVERLAY_VEIL_MS = { incense: 1000, draw: 500, bwa: 500 };
-  let ritualOverlayTimer = 0;
+  /* 神明實景疊加：鏡頭模式等第一張去背遮罩完成就顯示人物，
+     不再用固定秒數讓使用者等待；手動／手機模式則立即顯示場景。 */
 
   function startInterpretOnce() {
     if (!pendingInterpret) pendingInterpret = interpretInBackground();
@@ -337,53 +347,169 @@ export function createFlowController({
     };
   }
 
-  /* 過場影片播放時，AR 這邊的 MediaPipe 推論、攝影機畫布重繪、
-     粒子與 three.js 迴圈全都還在滿載跑，會跟影片解碼搶資源造成掉格。
-     這裡在過場期間把它們停掉，結束再放回去。 */
+   /* 過場影片播放時，AR 這邊的 MediaPipe 推論、攝影機畫布重繪與 three.js
+      迴圈會跟影片解碼搶資源；這裡在過場期間把它們停掉，結束再放回去。 */
   const transitionLoadHooks = {
     src: transitionSrc,
     onStart() {
       state.transitionActive = true;
-      if (particleSystem.pause) particleSystem.pause();
-      if (bwaScene.pause) bwaScene.pause();
+       if (bwaScene.pause) bwaScene.pause();
     },
     onEnd() {
       state.transitionActive = false;
-      if (particleSystem.resume) particleSystem.resume();
-      if (bwaScene.resume) bwaScene.resume();
+       if (bwaScene.resume) bwaScene.resume();
     },
   };
 
   function showScene(name) {
+    const activate = () => activateScene(name);
+    if (!presentStageIntro(name, activate)) activate();
+  }
+
+  /* 每個階段開始前先擋一張教學頁，說明這一關要做什麼動作。
+     桌機（鏡頭手勢）、手機（搖晃）與點擊備援各有不同操作，
+     所以內容依 resolvedMode 決定，不是共用一份靜態文案。 */
+
+  function stageIntroContent(name) {
+    const mode = state.resolvedMode;
+    const handsMode = mode === "camera";
+    if (name === "incense") {
+      return {
+        title: "合　十　默　念",
+        lede: "第一步：先向神明表明來意。",
+        action: "開 始 合 十",
+        steps: handsMode
+          ? [
+              { title: "雙手進入鏡頭", text: "站在鏡頭前，讓雙手完整出現在畫面中。" },
+              { title: "雙手合十", text: "雙手合十，心中默念你要請示的問題。" },
+            ]
+          : [
+              { title: "雙手合十", text: "雙手合十，靜心調整呼吸。" },
+              { title: "心中默念", text: "默念你要請示的問題約 2～3 秒。" },
+            ],
+      };
+    }
+    if (name === "draw") {
+      if (mode === "motion") {
+        return {
+          title: "祈　願　抽　籤",
+          lede: "第二步：搖動手機，請神明賜籤。",
+          action: "開 始 抽 籤",
+          steps: [
+            { title: "握好手機", text: "單手握穩手機，螢幕朝向自己。" },
+            { title: "上下搖動", text: "上下來回搖動三次，籤條就會自動抽出。" },
+            { title: "沒有感測時", text: "若裝置沒有動作感測，可直接點「直接抽籤」。" },
+          ],
+        };
+      }
+      if (handsMode) {
+        return {
+          title: "祈　願　抽　籤",
+          lede: "第二步：雙手搖動籤筒。",
+          action: "開 始 抽 籤",
+          steps: [
+            { title: "雙手搖動籤筒", text: "雙手同時進入鏡頭，像搖籤筒一樣搖動，籤條會自動抽出。" },
+          ],
+        };
+      }
+      return {
+        title: "祈　願　抽　籤",
+        lede: "第二步：點擊籤筒，請神明賜籤。",
+        action: "開 始 抽 籤",
+        steps: [
+          { title: "點擊籤筒", text: "準備好後點擊籤筒，系統會為你自動抽出一支籤。" },
+        ],
+      };
+    }
+    if (name === "bwa") {
+      if (handsMode) {
+        return {
+          title: "擲　筊　請　示",
+          lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
+          action: "開 始 擲 筊",
+          steps: [
+            { title: "雙手捧筊向上拋", text: "雙手捧住筊杯，向上拋出即可完成擲筊。" },
+          ],
+        };
+      }
+      return {
+        title: "擲　筊　請　示",
+        lede: "第三步：擲筊確認這支籤是不是神明要給你的。",
+        action: "開 始 擲 筊",
+        steps: [
+          { title: "點擊筊杯", text: "直接點擊畫面中的筊杯即可擲出。" },
+          { title: "聖筊成立", text: "擲出聖筊即完成請示；其他結果會重新抽籤。" },
+        ],
+      };
+    }
+    return null;
+  }
+
+  let resumeStageIntro = null;
+
+  function presentStageIntro(name, run) {
+    const content = stageIntroContent(name);
+    if (!content || !els.stageIntro || !els.btnStageIntroStart) return false;
+    state.current = "intro";
+    els.stageIntroTitle.textContent = content.title;
+    els.stageIntroLede.textContent = content.lede;
+    els.stageIntroSteps.innerHTML = content.steps
+      .map(
+        (step) =>
+          `<article class="stage-intro-step"><h4>${step.title}</h4><p>${step.text}</p></article>`,
+      )
+      .join("");
+    els.btnStageIntroStart.textContent = content.action;
+    els.stageIntro.classList.remove("hidden");
+    resumeStageIntro = () => {
+      resumeStageIntro = null;
+      els.stageIntro.classList.add("hidden");
+      run();
+    };
+    return true;
+  }
+
+  /* 教學頁的「開始」按鈕：同時也是解鎖音訊的使用者手勢（瀏覽器自動播放政策）。 */
+  function dismissStageIntro() {
+    if (!resumeStageIntro) return;
+    audioEngine.unlock();
+    resumeStageIntro();
+  }
+
+  function hideStageIntro() {
+    resumeStageIntro = null;
+    els.stageIntro?.classList.add("hidden");
+  }
+
+  function activateScene(name) {
     [els.sceneIncense, els.sceneDraw, els.sceneBwa].forEach((s) =>
       s.classList.add("hidden"),
     );
+    // 筊杯場景在整個儀式建立時就已初始化，但只有真正顯示時才需要
+    // 讓 Three.js 佔用 GPU；上香與抽籤期間完全停止渲染。
+    if (name === "bwa") bwaScene.resume();
+    else bwaScene.pause();
     if (name !== "draw") mobileShake.stop();
     state.current = name;
 
-    /* 神明實景疊加：每次進場先恢復「純實景、人像先隱藏」（veil），停留該階段的秒數後
-       才同步切換——神明實景淡到六成、人像（去背後的#output_canvas）同時淡入疊上來。 */
-    window.clearTimeout(ritualOverlayTimer);
-    const veilMs = RITUAL_OVERLAY_VEIL_MS[name];
+    /* 神明實景疊加：鏡頭模式等去背遮罩完成，人物才淡入；沒有鏡頭的模式直接顯示。 */
     // 防呆：els.ritualOverlay / els.outputCanvas 理論上一定存在，
     // 但曾經在插香/抽籤/擲筊進場時炸過 undefined.classList，先擋著避免整個流程卡死。
-    if (veilMs != null) {
-      if (!els.ritualOverlay || !els.outputCanvas) {
-        console.warn(
-          "[temple-ar-oracle] showScene: ritualOverlay/outputCanvas 缺失，跳過神明實景淡入效果",
-          {
-            name,
-            hasRitualOverlay: !!els.ritualOverlay,
-            hasOutputCanvas: !!els.outputCanvas,
-          },
-        );
-      } else {
-        els.ritualOverlay.classList.remove("blended");
-        els.outputCanvas.classList.remove("blended");
-        ritualOverlayTimer = window.setTimeout(() => {
-          els.ritualOverlay?.classList.add("blended");
-          els.outputCanvas?.classList.add("blended");
-        }, veilMs);
+    if (!els.ritualOverlay || !els.outputCanvas) {
+      console.warn(
+        "[temple-ar-oracle] showScene: ritualOverlay/outputCanvas 缺失，跳過神明實景淡入效果",
+        {
+          name,
+          hasRitualOverlay: !!els.ritualOverlay,
+          hasOutputCanvas: !!els.outputCanvas,
+        },
+      );
+    } else {
+      els.ritualOverlay.classList.remove("blended");
+      els.outputCanvas.classList.remove("blended");
+      if (state.resolvedMode !== "camera" || state.segmentationMask) {
+        els.ritualOverlay.classList.add("blended");
+        els.outputCanvas.classList.add("blended");
       }
     }
 
@@ -404,18 +530,17 @@ export function createFlowController({
         s.classList.remove("selected"),
       );
       gestureEngine.resetShakeProgress();
-      gestureEngine.resetPinch();
+       gestureEngine.resetDrawReveal();
       const useMobileShake =
-        state.resolvedMode === "motion" ||
-        (isMobileDevice() && state.resolvedMode !== "manual");
-      els.drawHint.textContent =
-        state.resolvedMode === "manual"
-          ? "準備好後，點擊籤筒抽出一支籤。"
-          : useMobileShake && state.mobileShakeReady
-            ? "拿起手機，上下搖動三次即可抽籤"
-            : useMobileShake
-              ? "未開啟動作感測，可直接抽籤。"
-              : "請握拳握住籤筒，或雙手上下搖晃";
+        state.resolvedMode === "motion";
+       els.drawHint.textContent =
+         state.resolvedMode === "manual"
+           ? "準備好後，點擊籤筒即可自動抽籤。"
+           : useMobileShake && state.mobileShakeReady
+             ? "拿起手機，上下搖動三次即可抽籤"
+             : useMobileShake
+               ? "未開啟動作感測，可直接抽籤。"
+                 : "請雙手搖動籤筒";
       // 手機正常流程只透過搖動抽籤；僅在感測器不可用時才顯示直接抽籤備援。
       els.btnManualDraw.classList.toggle(
         "hidden",
@@ -434,20 +559,18 @@ export function createFlowController({
       /* 筊杯容器在隱藏狀態下 clientWidth/Height 都是 0，three.js 會以 0×0 建立
          renderer。這裡等它顯示出來後觸發一次 resize，讓畫布重新取得正確尺寸。 */
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-      setBwaHands("cup"); // 進場顯示「捧著」的手，筊杯放在手心凹處（位置由 bwa-scene 的 setPalmAnchor 決定）
       els.bwaResultPanel.classList.add("hidden");
       /* 手動模式改成「直接點筊杯」：不再另外給一顆擲筊按鈕，
          筊杯容器打開 pointer-events，由 index.js 的 pointerdown 做命中判定。 */
       const isClickBwaMode =
         state.resolvedMode === "manual" ||
-        state.resolvedMode === "motion" ||
-        isMobileDevice();
+        state.resolvedMode === "motion";
       state.clickBwaMode = isClickBwaMode;
       els.btnClickBwa.classList.add("hidden");
       els.bwaThreeContainer.classList.toggle("tossable", isClickBwaMode);
       els.bwaHint.textContent = isClickBwaMode
         ? "點擊筊杯，向神明請示此籤"
-        : "請握拳抓住筊杯，往下一丟即可擲出";
+        : "請讓雙手同時進入畫面即可擲筊";
       if (!isClickBwaMode) {
         resetBwaVisual();
         gestureEngine.resetBwaTracking();
@@ -484,29 +607,39 @@ export function createFlowController({
   async function completeDraw() {
     if (state.current !== "draw") return;
     state.current = "transition";
+
+    // 手動備援沒有經過手勢引擎的選籤階段，這裡補上同一段自動抽籤動畫。
+    if (els.qianStick.classList.contains("hidden")) {
+      const stickEls = Array.from(els.sticksGroup.querySelectorAll(".stick"));
+      const chosen = stickEls[Math.floor(Math.random() * stickEls.length)];
+      stickEls.forEach((stick) => stick.classList.remove("selected"));
+      chosen?.classList.add("selected");
+      state.selectedStickCx = parseFloat(chosen?.dataset.cx || "100");
+      els.qianStick.style.left = `${(state.selectedStickCx / 200) * 100}%`;
+      els.qianStick.style.transform = "translate(-50%, 0)";
+      els.qianStick.classList.remove("hidden", "punch");
+      els.qianStick.classList.add("auto-draw");
+      state.drawSubState = "revealing";
+      els.drawHint.textContent = "籤條正在自動抽出…";
+      await new Promise((resolve) => setTimeout(resolve, 420));
+    }
+
     const rect = els.qianStick.getBoundingClientRect();
     const cx = rect.left + rect.width / 2,
       cy = rect.top;
     els.qianStick.classList.add("punch");
-    spawnLightBurst(rootEl, cx, cy);
-    screenShakeOnce(rootEl);
-    particleSystem.burst(cx, cy, 26);
-    flashOnce();
+     flashOnce();
     try {
       state.currentFortune = await api.draw(state.sessionId);
       emit("draw-complete", { fortune: state.currentFortune });
       setTimeout(() => playInkTransition(els, () => showScene("bwa")), 700);
     } catch (error) {
       state.current = "draw";
+      state.drawSubState = "shake";
+      gestureEngine.resetShakeProgress();
+      gestureEngine.resetDrawReveal();
       emit("toast", { message: error.message || "無法抽籤，請再試一次" });
     }
-  }
-
-  /* 擲筊手部圖切換：'cup' 捧著（進場、可以再擲時）／'toss' 拋擲（擲出到筊杯動畫結束）／'none' 都不顯示。
-     兩張都預先載入在 DOM 裡，這裡只切 .on（CSS 是 opacity 淡入淡出約 250ms）。 */
-  function setBwaHands(mode) {
-    els.bwaHandsCup.classList.toggle("on", mode === "cup");
-    els.bwaHandsToss.classList.toggle("on", mode === "toss");
   }
 
   function resetBwaVisual() {
@@ -556,7 +689,6 @@ export function createFlowController({
   async function tossBwa(_sx, _sy, _vx, _vy) {
     if (state.bwaTossing) return;
     state.bwaTossing = true;
-    setBwaHands("toss"); // 擲出：手部圖切成「拋擲」，同時開始既有的筊杯拋擲動畫
     els.bwaHint.textContent = "筊杯擲出中…";
     try {
       // 進場時就預取好的結果，這裡通常立刻拿到，不會卡在網路上
@@ -584,8 +716,6 @@ export function createFlowController({
           if (navigator.vibrate) navigator.vibrate(20);
         },
         () => {
-          // 筊杯動畫結束：拋擲的手淡出（250ms），淡出完再接續原本的結果判定
-          setBwaHands("none");
           setTimeout(() => {
             resolveBwaResult();
           }, 250);
@@ -593,8 +723,7 @@ export function createFlowController({
       );
     } catch (error) {
       state.bwaTossing = false;
-      setBwaHands("cup");
-      els.bwaHint.textContent = "請握拳抓住筊杯，往下一丟即可擲出";
+      els.bwaHint.textContent = "請雙手捧住筊杯，向上拋出";
       emit("toast", { message: error.message || "無法完成擲筊，請再試一次" });
     }
   }
@@ -603,7 +732,6 @@ export function createFlowController({
     if (state.bwaTossing || !state.sessionId || state.current !== "bwa") return;
     let keepLockedForTransition = false;
     state.bwaTossing = true;
-    setBwaHands("toss");
     els.btnClickBwa.disabled = true;
     // 結果通常已經預取好了，所以這裡直接說「擲出中」，不再出現「正在請示…」的等待字樣
     els.bwaHint.textContent = "筊杯擲出中…";
@@ -615,13 +743,12 @@ export function createFlowController({
          這裡只是取回同一個 Promise，讓過場去等它。 */
       const pending = result.confirmed ? startInterpretOnce() : null;
       await playClickBwaAnimation(result);
-      setBwaHands("none");
       els.bwaResultPanel.classList.remove("hidden");
 
       if (result.confirmed) {
         flashOnce();
-        els.bwaResultTitle.textContent = "聖筊 · 神明允准";
-        els.bwaResultDesc.textContent = "聖筊，神明允准解籤。";
+        els.bwaResultTitle.textContent = "聖筊 ";
+        els.bwaResultDesc.textContent = "聖筊";
         emit("bwa-result", { tier: "sacred" });
         /* 點擊擲筊這條路以前會進 finally 立刻解鎖，使用者在過場開始前再點一次
            就會對同一個 session 重送 /blocks/，後端已經確認過時會回 409。
@@ -666,7 +793,6 @@ export function createFlowController({
         prefetchCast();
       }
     } catch (error) {
-      setBwaHands("cup"); // 出錯沒擲成：手部圖回到「捧著」
       emit("toast", { message: error.message || "無法完成擲筊，請再試一次" });
     } finally {
       if (!keepLockedForTransition) {
@@ -691,11 +817,9 @@ export function createFlowController({
 
     if (result?.confirmed) {
       const pos = bwaScene.getScreenPos();
-      particleSystem.burst(pos.x, pos.y);
-      spawnLightBurst(rootEl, pos.x, pos.y);
-      flashOnce();
-      els.bwaResultTitle.textContent = "聖筊 · 神明允准";
-      els.bwaResultDesc.textContent = "聖筊，神明允准解籤。";
+       flashOnce();
+      els.bwaResultTitle.textContent = "聖筊 ";
+      els.bwaResultDesc.textContent = "聖筊";
       emit("bwa-result", { tier: "sacred" });
       /* 解籤與過場並行，使用者不必在定格畫面前乾等 AI 回應。
          pending 是擲筊結果剛回來時就發出的那一份請求（見 tossBwa）。
@@ -717,9 +841,8 @@ export function createFlowController({
       setTimeout(() => {
         els.bwaResultPanel.classList.add("hidden");
         resetBwaVisual();
-        gestureEngine.resetBwaTracking();
-        setBwaHands("cup"); // 還沒連續聖筊、可以再擲：手部圖回到「捧著」，筊杯回到手心
-        els.bwaHint.textContent = "請握拳抓住筊杯，往下一丟即可擲出";
+        gestureEngine.lockBwaUntilHandsLeave();
+        els.bwaHint.textContent = "請雙手捧住筊杯，向上拋出";
         state.bwaTossing = false;
       }, 2200);
     } else {
@@ -763,14 +886,14 @@ export function createFlowController({
     [els.sceneIncense, els.sceneDraw, els.sceneBwa].forEach((s) =>
       s.classList.add("hidden"),
     );
+    hideStageIntro();
     state.current = "idle";
     state.bwaTossing = false;
-    window.clearTimeout(ritualOverlayTimer);
     els.ritualOverlay?.classList.remove("blended");
     els.outputCanvas?.classList.remove("blended");
     gestureEngine.resetIncenseProgress();
     gestureEngine.resetShakeProgress();
-    gestureEngine.resetPinch();
+    gestureEngine.resetDrawReveal();
     gestureEngine.resetBwaTracking();
     mobileShake.stop();
     // 離開儀式：預取的擲筊結果與解籤請求都不再屬於任何一場
@@ -784,15 +907,17 @@ export function createFlowController({
   // 方便Web Component呼叫），內部判斷順序與原始碼行為一致：
   //   requestedMode === 'manual' → 一律走純點擊路徑，略過插香手勢偵測（優先權最高，
   //                                 即使同時在手機上也以此為準）
-  //   手機裝置（且非manual） → 一律走 devicemotion 搖晃路徑，略過插香手勢偵測
-  //   其餘（桌機） → 走攝影機手勢路徑（含插香偵測），若鏡頭權限被拒絕
-  //                  則自動降級為純點擊路徑（取代原本的 window.parent.location.assign）
+  //   requestedMode === 'camera' → 所有裝置都走攝影機手勢路徑，若手機鏡頭失敗
+  //                                 再降級到 motion，桌機則降級到 manual。
+  //   手機裝置（且非manual/camera） → 走 devicemotion 搖晃路徑
+  //   其餘（桌機） → 走攝影機手勢路徑（含插香偵測）
   // ============================================================
   async function start({
     question,
     category,
     requestedMode = "auto",
     startCamera,
+    motionAccessGranted,
   }) {
     state.userQuery = { question, category };
     state.current = "creating";
@@ -810,7 +935,7 @@ export function createFlowController({
        這裡補上，讓宿主可以依畫面寬度（而非 UA）決定手機版就用搖的。 */
     if (requestedMode === "motion") {
       state.resolvedMode = "motion";
-      state.mobileShakeReady = await mobileShake.requestAccess();
+      state.mobileShakeReady = motionAccessGranted ?? await mobileShake.requestAccess();
       emit("input-mode-resolved", {
         mode: "motion",
         motionGranted: state.mobileShakeReady,
@@ -831,6 +956,37 @@ export function createFlowController({
       return;
     }
 
+    if (requestedMode === "camera") {
+      try {
+        await startCamera();
+        state.resolvedMode = "camera";
+        emit("input-mode-resolved", { mode: "camera" });
+        showScene("incense");
+        return;
+      } catch (error) {
+        if (mobile) {
+          // 手機鏡頭被拒絕或不支援時，保留原本的搖手機備援流程。
+          state.resolvedMode = "motion";
+          state.mobileShakeReady = await mobileShake.requestAccess();
+          emit("input-mode-resolved", {
+            mode: "motion",
+            motionGranted: state.mobileShakeReady,
+            fallbackFrom: "camera",
+          });
+          await api.prayer(state.sessionId);
+          showScene("draw");
+          emit("toast", {
+            message: state.mobileShakeReady
+              ? "鏡頭無法啟動，已改用搖動手機抽籤。"
+              : "鏡頭無法啟動，已提供直接抽籤。",
+          });
+          return;
+        }
+        // 桌機繼續走下方的手動備援提示。
+        emit("toast", { message: error?.message || "無法啟動鏡頭，已切換為手動抽籤。" });
+      }
+    }
+
     if (mobile) {
       state.resolvedMode = "motion";
       state.mobileShakeReady = await mobileShake.requestAccess();
@@ -845,7 +1001,7 @@ export function createFlowController({
       return;
     }
 
-    // 桌機：嘗試攝影機手勢路徑，交由外部（index.js）啟動 MediaPipe camera
+    // 桌機 auto：嘗試攝影機手勢路徑，交由外部（index.js）啟動 MediaPipe camera
     try {
       await startCamera();
       state.resolvedMode = "camera";
@@ -874,32 +1030,11 @@ export function createFlowController({
     }
   }
 
-  /* 「下一步」按鈕：不靠手勢，把儀式往前推一步。每個階段都走手勢成功時會走的同一組函式，
-     所以畫面（手部圖、動畫、過場）與後續流程都跟手勢觸發完全一樣：
-       誠心默念 → 完成合十／搖籤 → 選出命中籤並出現捏取的手／捏取 → 抽出籤條／擲筊 → 擲出筊杯。
-     擲筊結果由原本的判定決定（聖筊才會結束，否則照舊要重擲或重抽）。
-     正在過場、擲筊動畫進行中、儀式尚未開始或已結束時，按了沒有作用。 */
-  function advance() {
-    if (state.bwaTossing) return;
-    switch (state.current) {
-      case "incense":
-        completeIncense();
-        break;
-      case "draw":
-        gestureEngine.advanceDraw();
-        break;
-      case "bwa":
-        if (state.clickBwaMode) castClickBwa();
-        else tossBwa();
-        break;
-    }
-  }
-
   return {
     start,
-    advance,
     reset,
     showScene,
+    dismissStageIntro,
     completeIncense,
     completeDraw,
     tossBwa,

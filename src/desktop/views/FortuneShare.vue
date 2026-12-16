@@ -3,10 +3,10 @@
    先出現一扇廟門（與首頁同一個 TempleGate 元件），推開之後才顯示籤詩。
    後端連不上時仍然要能推門、並給出可讀的說明，不會停在空白畫面。
 
-   手機是這一頁的主場，版面刻意做成「一個畫面就是一支籤」：整頁不捲動，
-   上半是古風籤紙（直排、雙紅框、硃印），下半是白話與解籤的分頁，
-   只有分頁內容自己在框裡捲。字級由右上角的控制決定（會記住）。 */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+   手機是這一頁的主場：籤紙在最上面，底下依序是白話、神明指點與農民曆，
+   整頁一路往下滑即可，不再把內容壓成一個畫面、也不再讓解籤自己在框裡捲。
+   字級由右上角的控制決定（會記住）。 */
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toUserMessage } from '@/api/client'
 import { getDivination } from '@/api/divinationApi'
@@ -28,13 +28,19 @@ const session = ref<DivinationSession | null>(null)
 const loadError = ref('')
 const isOpened = ref(false)
 
-/* 手機是「一頁不捲動」的版面，籤紙固定佔掉 220–330px，剩下給解籤的空間就很擠
-   （實測 375×812 只剩 378px，字級開大更少）。所以籤紙可以收起來：
-   收起時只留一條籤號列，整個下半部都讓給解籤，仍然維持一頁不捲。 */
-const paperCollapsed = ref(false)
-
 const fortune = computed(() => session.value?.fortune ?? null)
 const interpretation = computed(() => session.value?.interpretation ?? null)
+const chatContext = computed(() => {
+  if (!fortune.value) return ''
+  const parts = []
+  if (session.value?.question) parts.push(`使用者求籤時問的是：「${session.value.question}」。`)
+  parts.push(`抽到第 ${fortune.value.number} 籤。`)
+  if (fortune.value.poem) parts.push(`籤詩原文：${fortune.value.poem.replace(/\s+/g, ' ').trim()}`)
+  if (fortune.value.translation) parts.push(`白話：${fortune.value.translation}`)
+  if (interpretation.value?.overall_meaning) parts.push(`解籤結果：${interpretation.value.overall_meaning}`)
+  if (interpretation.value?.relation_to_question) parts.push(interpretation.value.relation_to_question)
+  return parts.join('\n')
+})
 
 /* 一進頁面就先在背景取資料——使用者還在推門的這 1.5 秒剛好拿來載入，
    門開的時候內容通常已經就緒。 */
@@ -54,17 +60,8 @@ function onGateOpened() {
   isOpened.value = true
 }
 
-function togglePaper() {
-  paperCollapsed.value = !paperCollapsed.value
-}
-
 onMounted(() => {
-  document.body.classList.add('fortune-share-open')
   void load()
-})
-
-onBeforeUnmount(() => {
-  document.body.classList.remove('fortune-share-open')
 })
 </script>
 
@@ -84,7 +81,6 @@ onBeforeUnmount(() => {
 
       <template v-if="fortune">
         <FortunePoem
-          v-show="!paperCollapsed"
           class="paper"
           :hold="!isOpened"
           :poem="fortune.poem"
@@ -93,22 +89,14 @@ onBeforeUnmount(() => {
           :title="fortune.title"
         />
 
-        <!-- 收起／展開籤紙：解籤讀不夠時把籤紙收成一條，空間全給文字 -->
-        <button class="paper-toggle" type="button" :aria-expanded="!paperCollapsed" @click="togglePaper">
-          <template v-if="paperCollapsed">
-            <span class="mini-no">第 {{ fortune.number }} 籤</span>
-            <span v-if="fortune.fortune_level" class="mini-level">{{ fortune.fortune_level }}</span>
-            <span class="toggle-hint">展 開 籤 紙 ▼</span>
-          </template>
-          <span v-else class="toggle-hint">收 起 籤 紙 ▲</span>
-        </button>
-
-        <!-- 白話／解籤：分頁，一次讀一段；只有這一塊會在框裡捲動 -->
+        <!-- 白話／解籤／農民曆：接在籤紙底下，一路往下滑 -->
         <FortuneReading
           class="reading-block"
           :translation="fortune.translation"
           :explanation="fortune.explanation"
           :interpretation="interpretation"
+          :session-id="sessionId"
+          :chat-context="chatContext"
         />
       </template>
 
@@ -133,7 +121,6 @@ onBeforeUnmount(() => {
           :data="{
             number: fortune.number,
             ganzhi: fortune.ganzhi,
-            level: fortune.fortune_level,
             poem: fortune.poem,
             note: fortune.translation,
             shareUrl: fortuneShareUrl(sessionId)
@@ -148,14 +135,6 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style>
-/* 一個畫面就是一支籤：整頁不捲動（要捲的只有解籤那一塊，見 .reading-block） */
-body.fortune-share-open {
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-</style>
-
 <style scoped>
 .fortune-share {
   --jiang-hong: #a63a3a;
@@ -166,8 +145,7 @@ body.fortune-share-open {
   --ink-soft: #5b4635;
 
   position: relative;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100dvh;
   color: var(--ink);
   font-family: 'Noto Serif TC', serif;
   -webkit-font-smoothing: antialiased;
@@ -197,18 +175,17 @@ body.fortune-share-open {
 .haze.h1 { left: -30%; top: 42%; width: 110vw; height: 26vh; }
 .haze.h2 { right: -34%; bottom: -6%; width: 120vw; height: 26vh; opacity: 0.85; }
 
-/* 門後的內容：一欄到底、剛好一個畫面高，門開之後才浮上來 */
+/* 門後的內容：一欄到底，門開之後才浮上來 */
 .sheet {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  min-height: 100dvh;
+  width: 100%;
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom));
-  /* 一個畫面就是一支籤：超出的部分不准溢到畫面外（要看的長文在 .pane 裡捲） */
-  overflow: hidden;
+  padding: calc(54px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom));
   opacity: 0;
   transform: translateY(18px);
   transition: opacity 0.8s ease 0.15s, transform 0.8s ease 0.15s;
@@ -232,65 +209,7 @@ body.fortune-share-open {
   box-shadow: 0 14px 34px rgba(120, 90, 50, 0.16);
 }
 
-/* 收起／展開籤紙的那一條。展開時只佔 30px，收起時變成籤號列 */
-.paper-toggle {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 34px;
-  margin-top: 6px;
-  padding: 4px 10px;
-  appearance: none;
-  border: 0;
-  border-radius: 10px;
-  cursor: pointer;
-  background: none;
-  font-family: inherit;
-  color: rgba(91, 70, 53, 0.6);
-}
-.paper-toggle[aria-expanded='false'] {
-  background: rgba(255, 253, 246, 0.9);
-  box-shadow: inset 0 0 0 1px var(--gold-line);
-  min-height: 44px;
-}
-.mini-no {
-  font-size: calc(15px * var(--fs, 1));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--jiang-hong-deep);
-}
-.mini-level {
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: calc(11.5px * var(--fs, 1));
-  letter-spacing: 0.12em;
-  color: #fdf5e2;
-  background: linear-gradient(150deg, var(--jiang-hong), var(--jiang-hong-deep));
-}
-.toggle-hint {
-  margin-left: auto;
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-}
-
-/* 解籤區：吃掉剩下的高度，內容自己在框裡捲，整頁不動 */
-.reading-block {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  margin-top: 14px;
-}
-.reading-block :deep(.pane) {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-}
+.reading-block { margin-top: 6px; }
 
 .fallback-title {
   margin: 0;
@@ -309,7 +228,7 @@ body.fortune-share-open {
   color: var(--ink-soft);
 }
 
-/* 底部按鈕列：平安符與回首頁併排，一頁不捲動的前提下省高度 */
+/* 底部按鈕列：平安符與回首頁併排 */
 .foot {
   flex: none;
   display: flex;
@@ -317,7 +236,7 @@ body.fortune-share-open {
   align-items: stretch;
   max-width: 420px;
   width: 100%;
-  margin: 12px auto 0;
+  margin: 22px auto 0;
 }
 .foot > * { flex: 1 1 0; min-width: 0; }
 .foot-amulet :deep(.amulet-trigger),
@@ -341,17 +260,10 @@ body.fortune-share-open {
 }
 .btn:active { transform: scale(0.99); }
 
-/* 桌機／平板：不必硬塞成一個畫面，讓內容照正常高度呼吸 */
 @media (min-width: 769px) {
-  .fortune-share { height: auto; min-height: 100dvh; overflow: visible; }
   .sheet {
-    height: auto;
-    min-height: 100dvh;
-    padding: calc(34px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));
+    padding: calc(56px + env(safe-area-inset-top)) 20px calc(44px + env(safe-area-inset-bottom));
   }
-  .reading-block :deep(.pane) { overflow: visible; }
-  /* 桌機沒有一頁不捲動的限制，籤紙不必收起 */
-  .paper-toggle { display: none; }
   .foot { margin-top: 26px; }
 }
 

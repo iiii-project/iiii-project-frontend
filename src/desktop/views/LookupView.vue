@@ -178,6 +178,7 @@ function goStep(next: number) {
 /* 領籤過場（龍銜籤）：跟求籤同一段動畫，在籤詩掀出來之前跑一次。 */
 const transitionEl = ref<InstanceType<typeof OracleTransition> | null>(null)
 const interpretation = ref<Interpretation | null>(null)
+const almanacSessionId = ref<string | null>(null)
 const waitingInterpretation = ref(false)
 const aiNote = ref('')
 const shareUrl = ref('')
@@ -213,6 +214,7 @@ async function submit() {
     })
     /* QR 與 AI 解籤在過場開始前就發出去，讓那 5 秒的動畫時間拿去等它們，
        揭曉的時候籤詩（多半連解籤）已經備好。 */
+    almanacSessionId.value = session.session_id
     void buildShareQr(session.session_id)
     void askAi(session.session_id)
     await revealWithTransition()
@@ -261,6 +263,7 @@ async function askAi(sessionId: string) {
 
 function restart() {
   step.value = 1
+  almanacSessionId.value = null
   numberInput.value = ''
   fortune.value = null
   category.value = null
@@ -285,6 +288,26 @@ const MEANING_LABELS: { key: keyof Fortune; label: string; category?: Category }
   { key: 'wealth_meaning', label: '財運投資', category: 'wealth' },
   { key: 'relationship_meaning', label: '人際關係', category: 'relationship' },
   { key: 'travel_meaning', label: '出行遠遊', category: 'travel' }
+]
+
+/* 「問金鶴」分頁用的上下文：問題、籤號、籤詩原文、白話與 AI 解籤，讓追問都接著這支籤回答。 */
+const chatContext = computed(() => {
+  const f = fortune.value
+  if (!f) return ''
+  const parts: string[] = [`使用者查籤時問的是：「${askedQuestion.value}」。`, `查到第 ${f.number} 籤。`]
+  if (f.poem) parts.push(`籤詩原文：${f.poem.replace(/\s+/g, ' ').trim()}`)
+  if (f.translation) parts.push(`白話：${f.translation}`)
+  const i = interpretation.value
+  if (i?.overall_meaning) parts.push(`解籤結果：${i.overall_meaning}`)
+  if (i?.relation_to_question) parts.push(i.relation_to_question)
+  if (i?.suggested_actions?.length) parts.push(`建議：${i.suggested_actions.join('，')}。`)
+  if (i?.warnings?.length) parts.push(`要留意的是：${i.warnings.join('，')}。`)
+  return parts.join('\n')
+})
+const chatSuggestions = [
+  '這支籤對我問的事有什麼建議？',
+  '籤詩的意思可以再講白話一點嗎？',
+  '接下來我要特別注意什麼？'
 ]
 
 const bookMeanings = computed(() => {
@@ -352,7 +375,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
 </script>
 
 <template>
-  <div class="lookup-page" :style="scaleStyle">
+  <div class="lookup-page" :class="{ 'is-result': step === 4 && fortune }" :style="scaleStyle">
     <div class="sky" aria-hidden="true"></div>
     <div class="godlight" aria-hidden="true"></div>
 
@@ -421,7 +444,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
           目前離線，AI 解籤暫時無法提供。
         </p>
         <h1>想請示哪一方面？</h1>
-        <p class="lede">先讓神明知道你要問的方向，解籤才會落在心坎上。</p>
+        <p class="lede">選擇想詢問的問題種類</p>
         <div class="choice-list">
           <button
             v-for="item in CATEGORIES"
@@ -450,7 +473,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
         <p class="kicker">第 三 步 · {{ chosen?.label }}</p>
         <h1>想跟神明說什麼？</h1>
         <p class="lede">
-          像在神明面前稟告一樣，說清楚人、事、時間，解籤會更貼近你的處境。
+          說明你想詢問的問題
           <span class="note">不想打字也沒關係，直接送出，神明會依你選的方向指點。</span>
         </p>
         <textarea
@@ -459,7 +482,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
           :class="{ recording: isRecording }"
           rows="5"
           :maxlength="QUESTION_MAX"
-          placeholder="例：今年運勢是否順利，能否心想事成？"
+          placeholder="例：今年運勢如何？"
         ></textarea>
         <div class="ask-tools">
           <button
@@ -487,7 +510,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
         <dl class="summary">
           <div>
             <dt>籤號</dt>
-            <dd>第 {{ fortune?.number }} 籤<span v-if="fortune?.fortune_level"> · {{ fortune.fortune_level }}</span></dd>
+             <dd>第 {{ fortune?.number }} 籤</dd>
           </div>
           <div>
             <dt>所問方向</dt>
@@ -535,10 +558,13 @@ onBeforeUnmount(() => scannerEl.value?.stop())
             :translation="fortune.translation"
             :explanation="fortune.story"
             :interpretation="interpretation"
+            :session-id="almanacSessionId"
             :share-url="shareUrl || null"
             :qr-data-url="qrDataUrl"
             :offline-hint="shareUrl ? null : '離線查詢沒有留下紀錄，無法用 QR 帶走。'"
             :pending="waitingInterpretation"
+            :chat-context="chatContext"
+            :chat-suggestions="chatSuggestions"
           />
 
           <!-- 籤書的各方向解釋：自己問的那個方向排最前面 -->
@@ -575,8 +601,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
               :data="{
                 number: fortune.number,
                 ganzhi: fortune.ganzhi,
-                level: fortune.fortune_level,
-                poem: fortune.poem,
+                 poem: fortune.poem,
                 note: fortune.translation || fortune.general_meaning,
                 shareUrl: shareUrl || null
               }"
@@ -618,9 +643,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   position: fixed;
   inset: 0;
   z-index: -2;
-  background:
-    radial-gradient(120% 60% at 50% 10%, rgba(255, 252, 242, 0.95) 0%, rgba(255, 244, 214, 0.7) 30%, rgba(255, 255, 255, 0) 66%),
-    linear-gradient(180deg, #b9d3d8 0%, #cfe0dc 20%, #e6e0cd 44%, #f4e6cc 64%, #fbf6ea 100%);
+  background: #ece4d2 url('../../assets/images/ground2.webp') center bottom / cover no-repeat;
 }
 .godlight {
   position: fixed;
@@ -1157,28 +1180,26 @@ onBeforeUnmount(() => scannerEl.value?.stop())
     margin-top: auto;
     padding-top: clamp(12px, 2.6vh, 22px);
   }
-  /* 籤詩那一頁例外：內容本來就可能很長（放大字級更長），
-     整頁不捲的話會直接裁掉籤文，所以讓卡片自己內部捲。 */
-  /* 籤詩永遠在最上面：卡片自己不捲，改成直排三段——
-     上段（籤詩＋收合列）固定、中段（解籤／籤書／摘要）自己捲、下段（動作按鈕）固定。
-     與掃碼分享頁同一套作法（見 FortuneShare.vue 的 .sheet / .reading-block）。 */
+  /* 籤詩那一頁例外：籤詩在最上面，白話、解籤、農民曆接在底下，
+     整頁自然往下捲，不再把解籤關進一個會自己捲的小框。 */
+  .lookup-page.is-result {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .lookup-page.is-result .wrap {
+    flex: none;
+    justify-content: flex-start;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
   .panel.result {
-    flex: 1;
+    flex: none;
     min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    overflow: visible;
+    padding-left: 14px;
+    padding-right: 14px;
   }
-  .panel.result .kicker,
-  .panel.result .paper,
-  .panel.result .paper-toggle { flex: none; }
-  .panel.result .result-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
-  }
+  .panel.result .paper-toggle { display: none; }
   /* 以下每一項都是為了讓「一頁裝完」在 667px 高（iPhone SE）也成立。
      第二步原本需要 665px 而只有 513px，差 152px；大頭是 5 列選項共 365px，
      而每列裡的圖示就佔 44px——所以圖示跟著螢幕高度縮是最有效的一刀。 */
@@ -1207,7 +1228,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
 @media (max-width: 640px) and (max-height: 720px) {
   .choice-desc { display: none; }
   /* 字級開到「大／特大」時，第二步仍會超出約 20〜53px。
-     刪掉選方向那一頁的副標（「先讓神明知道你要問的方向…」）：標題
+     刪掉選方向那一頁的副標（「選擇想詢問的問題種類…」）：標題
      「想請示哪一方面？」已經把事情說完，而選項與「下一步」不能被裁掉。
      只針對有選項清單的那一頁，其他步驟的說明照舊。 */
   .panel:has(.choice-list) .lede { display: none; }
