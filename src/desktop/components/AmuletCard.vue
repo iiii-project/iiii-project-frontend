@@ -11,10 +11,10 @@ const image = shallowRef<ReturnType<typeof renderAmulet>>()
 const qr = ref('')
 const back = ref(false)
 const message = ref('')
-const desktop = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 700px)')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const canFlip = ref(desktop.matches)
 const motion = ref(!reduced.matches)
+let press: { x: number; y: number; start: number } | undefined
+let suppressClick = false
 let file: File | undefined
 let frame = 0
 
@@ -44,9 +44,23 @@ function reset() {
   stage.value?.style.removeProperty('--x')
   stage.value?.style.removeProperty('--y')
 }
+function begin(e: PointerEvent) {
+  if (!e.isPrimary) {
+    cancelGesture()
+    return
+  }
+  suppressClick = false
+  press = { x: e.clientX, y: e.clientY, start: e.timeStamp }
+}
+function cancelGesture() {
+  suppressClick = true
+  press = undefined
+  reset()
+}
 function track(e: PointerEvent) {
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) suppressClick = true
   if (!motion.value || back.value || !e.isPrimary) return
-  if (e.pointerType !== 'mouse' && !e.buttons) return
+  if (e.pointerType !== 'mouse' && (!press || !suppressClick)) return
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     const el = stage.value
@@ -59,17 +73,19 @@ function track(e: PointerEvent) {
   })
 }
 function release(e: PointerEvent) {
-  if (e.isPrimary && e.pointerType !== 'mouse') reset()
+  if (!e.isPrimary) return
+  if (press && e.timeStamp - press.start >= 450) suppressClick = true
+  press = undefined
+  if (e.pointerType !== 'mouse') reset()
 }
 function modeChanged() {
   reset()
-  canFlip.value = desktop.matches
   motion.value = !reduced.matches
-  back.value = false
 }
-function flip() {
-  if (!canFlip.value || !qr.value) return
+function flip(event: MouseEvent) {
+  if (!qr.value || (event.detail !== 0 && suppressClick)) return
   reset()
+  message.value = ''
   back.value = !back.value
 }
 async function share() {
@@ -88,12 +104,10 @@ async function share() {
 }
 onMounted(() => {
   dialog.value?.showModal()
-  desktop.addEventListener('change', modeChanged)
   reduced.addEventListener('change', modeChanged)
 })
 onUnmounted(() => {
   reset()
-  desktop.removeEventListener('change', modeChanged)
   reduced.removeEventListener('change', modeChanged)
 })
 </script>
@@ -102,9 +116,10 @@ onUnmounted(() => {
   <dialog ref="dialog" aria-label="數位平安符" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
     <section>
       <button class="close" aria-label="關閉" @click="$emit('close')">×</button>
-      <button v-if="image" ref="stage" class="stage" :class="{ back }" :tabindex="canFlip ? 0 : -1"
-        :aria-label="back ? '點擊卡片，返回平安符' : [card.number, card.ganzhi, card.poem, card.note, image.wish, canFlip ? '點擊平安符，將好運帶走' : ''].join(' ')"
-        @pointerdown="track" @pointermove="track" @pointerup="release" @pointerleave="reset" @pointercancel="reset" @click="flip">
+      <button v-if="image" ref="stage" class="stage" :class="{ back }"
+        :aria-label="back ? '點擊卡片，返回平安符' : [card.number, card.ganzhi, card.poem, card.note, image.wish, '點擊平安符，將好運帶走'].join(' ')"
+        @pointerdown="begin" @pointermove="track" @pointerup="release" @pointerleave="reset"
+        @contextmenu="cancelGesture" @pointercancel="cancelGesture" @click="flip">
         <span class="tilt">
           <span class="turn">
             <span class="face front">
@@ -113,9 +128,9 @@ onUnmounted(() => {
                 <span class="glint" :style="{ maskImage: 'url(' + image.art[2] + ')' }"></span>
               </template>
               <!-- Keep the full wallpaper as the long-press target above the moving layers. -->
-              <img v-if="!canFlip || !motion" class="flat" :class="{ transparent: motion }" :src="image.png" alt="數位平安符" />
+              <img class="flat" :class="{ transparent: motion }" :src="image.png" draggable="false" alt="數位平安符" />
             </span>
-            <span v-if="canFlip" class="face reverse" :aria-hidden="!back">
+            <span class="face reverse" :aria-hidden="!back">
               <img class="ground" :src="image.art[0]" alt="" />
               <span class="brand">籤 好 運</span>
               <strong>將這份好運帶走</strong>
@@ -126,7 +141,7 @@ onUnmounted(() => {
           </span>
         </span>
       </button>
-      <p aria-live="polite">{{ message || (!image ? '正在為你開符…' : canFlip ? (back ? '點擊卡片，返回平安符' : '點擊平安符，將好運帶走') : motion ? '滑動感受金箔光澤，長按圖片收藏' : '也可長按圖片收藏') }}</p>
+      <p aria-live="polite">{{ message || (!image ? '正在為你開符…' : back ? '點擊卡片，返回平安符' : '點擊平安符，將好運帶走') }}<span v-if="image && !back" class="save-tip">・長按儲存圖片</span></p>
       <footer v-if="image">
         <a :href="image.png" :download="amuletFileName(card)">儲存平安符</a>
         <button @click="share">分享平安符</button>
@@ -177,7 +192,10 @@ button, a { background: none; color: inherit; font: inherit; border: none; paddi
 @media (hover: hover) {
   .stage:hover:not(.back) .tilt { transition-duration: .13s; }
 }
-.flat.transparent { opacity: 0; }
+.flat { -webkit-touch-callout: default; }
+.flat.transparent { opacity: 0.001; }
+.reverse img { pointer-events: none; }
+.save-tip { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .stage:not(.back) { touch-action: pinch-zoom; }
 }
@@ -239,6 +257,7 @@ footer { display: flex; gap: 10px; }
 footer > * { padding: 10px 16px; border-radius: 30px; border: 1px solid #edcb8c85; text-decoration: none; }
 a { background: linear-gradient(125deg,#f8dfab,#d9af73); color: #54141b; }
 @media (hover: none), (pointer: coarse), (max-width: 699px) {
+  .save-tip { display: inline; }
   .stage { cursor: default; }
   .turn::before { display: none; }
 }
