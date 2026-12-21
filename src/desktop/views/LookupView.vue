@@ -1,18 +1,7 @@
 <script setup lang="ts">
 /* 查籤：/lookup
-   跟求籤同一套精靈流程，只是抽籤那一段換成「你手上已經有籤號了」：
-     第一步 籤號（或掃我們自己產的籤 QR）
-     第二步 選方向
-     第三步 說心事（可留白）→ 誠心送出
-     過場   龍銜籤（與求籤同一段動畫）
-     結果   籤紙 + 籤書解釋 + AI 解籤 + 可帶走的 QR
-
-   送出時建立場次並帶上 fortune_number：後端會把這支籤釘在場次上、狀態直接是
-   confirmed，所以不必走祈求→抽籤→擲筊就能解籤，也因此一定有 session id，
-   QR 一律拿得到。AI 解籤是盡力而為——它慢（實測 ~21 秒）就先把籤詩與籤書解釋
-   顯示出來，解籤回來再補進「神明指點」那一頁；真的失敗也只是少了那一段，
-   籤詩、籤書解釋與 QR 都還在。 */
-import { computed, onBeforeUnmount, ref } from 'vue'
+   輸入籤號後選擇方向並說明心事，流程沿用求籤頁的互動與結果呈現。 */
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toUserMessage } from '@/api/client'
 import {
@@ -31,7 +20,6 @@ import FontScaleControl from '@/desktop/components/FontScaleControl.vue'
 import FortunePoem from '@/desktop/components/FortunePoem.vue'
 import FortuneReading from '@/desktop/components/FortuneReading.vue'
 import OracleTransition from '@/desktop/components/OracleTransition.vue'
-import QrScanner from '@/desktop/components/QrScanner.vue'
 
 const router = useRouter()
 const { scaleStyle } = useFontScale()
@@ -255,7 +243,7 @@ async function askAi(sessionId: string) {
     if (result.fortune && fortune.value) fortune.value = { ...fortune.value, ...result.fortune }
     if (!interpretation.value) aiNote.value = 'AI 解籤這次沒有回內容，以下是籤書上的解釋。'
   } catch {
-    aiNote.value = 'AI 解籤暫時無法使用，以下先為你顯示籤詩與籤書上的解釋；這支籤的紀錄已經留著，稍後掃 QR 再看就會補上。'
+    aiNote.value = 'AI 解籤暫時無法使用，以下先為你顯示籤詩與籤書上的解釋；這支籤的紀錄已經留著，之後可再開啟分享頁查看。'
   } finally {
     waitingInterpretation.value = false
   }
@@ -326,52 +314,6 @@ const shownMeaning = computed(
   () => bookMeanings.value.find((item) => item.label === openMeaning.value) ?? bookMeanings.value[0] ?? null
 )
 
-/* ── 掃 QR（第一步的另一個入口）── */
-const scanOpen = ref(false)
-const scannerEl = ref<InstanceType<typeof QrScanner> | null>(null)
-const scanNote = ref('')
-
-async function openScanner() {
-  scanOpen.value = true
-  scanNote.value = ''
-  errorMessage.value = ''
-  await Promise.resolve() // 等元件掛上再開相機
-  scannerEl.value?.start({ facingMode: 'environment' })
-}
-
-function closeScanner() {
-  scannerEl.value?.stop()
-  scanOpen.value = false
-}
-
-/* 從 QR 內容裡認出「本站的籤」。
-   接受三種寫法：完整網址（任何網域，只看路徑）、/fortune/<id> 這樣的路徑、
-   以及只有一組 UUID 的裸字串——實體籤上若只印 id，掃了照樣認得。 */
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-
-function sessionIdFromQr(text: string): string | null {
-  const trimmed = text.trim()
-  const pathMatch = trimmed.match(/\/fortune\/([^/?#\s]+)/i)
-  if (pathMatch) return pathMatch[1]
-  if (UUID.test(trimmed) && trimmed.replace(UUID, '').trim() === '') return trimmed
-  return null
-}
-
-function onDecoded(text: string) {
-  const sessionId = sessionIdFromQr(text)
-  if (!sessionId) {
-    scanNote.value = '這張 QR 不是本站的籤，請掃籤詩頁上那一張，或直接輸入籤號。'
-    scannerEl.value?.start({ facingMode: 'environment' }) // 讓人可以馬上再掃
-    return
-  }
-  router.push(`/fortune/${sessionId}`)
-}
-
-function onScanError(message: string) {
-  scanNote.value = message
-}
-
-onBeforeUnmount(() => scannerEl.value?.stop())
 </script>
 
 <template>
@@ -396,45 +338,29 @@ onBeforeUnmount(() => scannerEl.value?.stop())
     </header>
 
     <main class="wrap">
-      <!-- 第一步：籤號（或掃 QR） -->
+      <!-- 第一步：籤號 -->
       <section v-if="step === 1" class="panel">
         <p class="kicker">第 一 步</p>
         <h1>手上這支籤是第幾號？</h1>
-        <p class="lede">
-          輸入籤號就能查籤詩，接著可以請神明依你的處境解這支籤。
-          <span class="note">如果拿到的是我們的籤詩 QR，直接掃更快。</span>
-        </p>
-
-        <template v-if="!scanOpen">
-          <label class="field">
-            <span class="field-label">籤 號</span>
-            <input
-              v-model="numberInput"
-              class="no-input"
-              type="number"
-              inputmode="numeric"
-              :min="1"
-              :max="MAX_NUMBER"
-              :placeholder="`1 - ${MAX_NUMBER}`"
-              @keyup.enter="confirmNumber"
-            />
-          </label>
-          <div class="row">
-            <button class="btn ghost" type="button" @click="openScanner">掃 QR 取 籤</button>
-            <button class="btn primary" type="button" :disabled="isLoading || parsedNumber === null" @click="confirmNumber">
-              {{ isLoading ? '查 籤 中…' : '下 一 步' }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else>
-          <QrScanner ref="scannerEl" @decoded="onDecoded" @error="onScanError" />
-          <p v-if="scanNote" class="scan-note">{{ scanNote }}</p>
-          <p class="scan-help">籤詩頁上那張「把這支籤帶走」的 QR 就是。掃到會直接打開那一支籤。</p>
-          <div class="row">
-            <button class="btn ghost" type="button" @click="closeScanner">改 用 輸 入 籤 號</button>
-          </div>
-        </template>
+        <p class="lede">輸入籤號就能查籤詩，接著可以請神明依你的處境解這支籤。</p>
+        <label class="field">
+          <span class="field-label">籤 號</span>
+          <input
+            v-model="numberInput"
+            class="no-input"
+            type="number"
+            inputmode="numeric"
+            :min="1"
+            :max="MAX_NUMBER"
+            :placeholder="`1 - ${MAX_NUMBER}`"
+            @keyup.enter="confirmNumber"
+          />
+        </label>
+        <div class="row">
+          <button class="btn primary" type="button" :disabled="isLoading || parsedNumber === null" @click="confirmNumber">
+            {{ isLoading ? '查 籤 中…' : '下 一 步' }}
+          </button>
+        </div>
       </section>
 
       <!-- 第二步：選方向 -->
@@ -635,7 +561,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   min-height: 100dvh;
   padding: 0 16px calc(40px + env(safe-area-inset-bottom));
   color: var(--ink);
-  font-family: 'Noto Serif TC', serif;
+  font-family: var(--temple-font);
   overflow-x: hidden;
 }
 
@@ -768,23 +694,6 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   color: var(--jiang-hong-deep);
 }
 .no-input:focus { outline: 2px solid rgba(212, 175, 55, 0.5); outline-offset: 1px; }
-
-.scan-note {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(166, 58, 58, 0.08);
-  border: 1px solid rgba(166, 58, 58, 0.24);
-  font-size: 12.5px;
-  line-height: 1.8;
-  color: var(--jiang-hong-deep);
-}
-.scan-help {
-  margin: 10px 0 0;
-  font-size: 12px;
-  line-height: 1.8;
-  color: rgba(91, 70, 53, 0.65);
-}
 
 /* 第二步：方向（沿用求籤流程的大圖示清單） */
 .choice-list { display: grid; gap: 10px; }

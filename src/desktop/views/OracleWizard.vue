@@ -825,7 +825,7 @@ body.ar-ritual-open { overflow: hidden; }
   border-radius: 999px;
   background: rgba(24, 14, 10, 0.72);
   color: #f2e2b3;
-  font-family: 'Noto Serif TC', serif;
+  font-family: var(--temple-font);
   font-size: 13px;
   letter-spacing: 0.16em;
   cursor: pointer;
@@ -865,7 +865,7 @@ body.ar-ritual-open { overflow: hidden; }
   min-height: 100vh;
   padding: 0 20px 80px;
   color: var(--ink);
-  font-family: 'Noto Serif TC', serif;
+  font-family: var(--temple-font);
   overflow: hidden;
 }
 
@@ -1182,7 +1182,7 @@ body.ar-ritual-open { overflow: hidden; }
   text-indent: 0.18em;
 }
 .panel.intro h2, .panel.confide h2 {
-  font-family: 'Noto Serif TC', serif;
+  font-family: var(--temple-font);
   font-size: clamp(28px, 4.4vw, 40px);
   font-weight: 900;
   /* letter-spacing 在置中文字的最後一個字後面也會多留一份間距，
