@@ -28,7 +28,7 @@ function pickTopic(topic: string) {
 }
 
 const days = computed<AlmanacDay[]>(() => guidance.value?.almanac_days ?? calendar.value?.almanac_days ?? [])
-const topics = computed(() => guidance.value?.matched_topics ?? calendar.value?.matched_topics ?? [])
+const topics = computed(() => guidance.value?.matched_topics ?? [])
 const askedQuestion = computed(() => guidance.value?.question ?? calendar.value?.question ?? '')
 
 
@@ -63,7 +63,7 @@ function submit() {
 }
 
 watch([calendar, () => props.guidanceReady], ([data, ready]) => {
-  if (ready && data?.matched_topics.length && !guidance.value && !guidanceLoading.value) void loadGuidance()
+  if (ready && data && !guidance.value && !guidanceLoading.value) void loadGuidance()
 })
 
 onMounted(async () => {
@@ -87,10 +87,11 @@ onMounted(async () => {
       </p>
       <p v-if="guidanceLoading" class="detected-note" role="status">正在查未來 90 天適合的日子…</p>
     </section>
-    <section v-else-if="calendar" class="detected">
+    <section v-else-if="calendar && guidance" class="detected">
       <h3>這次問事沒有對應到農民曆記載的事項</h3>
     </section>
 
+    <p v-if="guidanceLoading && !guidance" class="detected-note" role="status">正在分析問事內容並查詢適合的日子…</p>
     <p v-if="guidance && !guidance.recommendations.length" class="summary">{{ guidance.summary }}</p>
     <p v-if="guidanceError" class="error" role="alert">{{ guidanceError }}</p>
 
