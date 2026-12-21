@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { Category } from '@/types/divination'
+import type { Category, Fortune, Interpretation } from '@/types/divination'
 import { useFontScale } from '@/utils/fontScale'
 import { useSpeechInput } from '@/utils/speech'
 import { fortuneShareUrl, makeQrDataUrl } from '@/utils/qr'
@@ -21,6 +21,19 @@ import { isMobileDevice } from '@/ar/temple-ar-oracle/engine/mobile-shake.js'
 import { sendWhenReady } from '@/live2d/websocketService'
 import { useLive2DCompanionStore } from '@/stores/live2dCompanionStore'
 
+const props = defineProps<{
+  lookupResult?: {
+    fortune: Fortune
+    category: Category
+    question: string
+    interpretation: Interpretation | null
+    sessionId: string | null
+    pending: boolean
+    offline: boolean
+    note: string
+  }
+}>()
+const emit = defineEmits<{ 'restart-lookup': []; 'start-oracle': [] }>()
 const router = useRouter()
 // 籤詩字級由右上角控制，設定跨頁共用（見 utils/fontScale）
 const { scaleStyle } = useFontScale()
@@ -137,6 +150,10 @@ const {
 })
 
 onMounted(() => {
+  if (props.lookupResult) {
+    showEnterMist.value = false
+    return
+  }
   // 儀式頁一進入就先準備後面會用到的筊杯模型與影片，避免抽籤完成後
   // 才第一次下載／解析資源，造成切到擲筊場景時卡頓。
   void preloadBwaModel().catch((error: unknown) => {
@@ -240,6 +257,31 @@ async function buildShareQr(id: string) {
 /* 解籤比過場慢得多（實測 ~21 秒），所以籤詩會先出，
    等這個事件回來再把 AI 解籤填進畫面。 */
 const waitingInterpretation = ref(false)
+
+watch(() => props.lookupResult, (result) => {
+  if (!result) return
+  step.value = 5
+  category.value = result.category
+  question.value = result.question
+  fortune.value = {
+    no: result.fortune.number,
+    ganzhi: result.fortune.ganzhi ?? '',
+    grade: '',
+    poem: result.fortune.poem,
+    explain: result.fortune.translation ?? '',
+    modern: result.fortune.story ?? result.fortune.general_meaning ?? ''
+  }
+  interpretation.value = result.interpretation
+  waitingInterpretation.value = result.pending
+  isOffline.value = result.offline
+  if (result.sessionId !== almanacSessionId.value) {
+    almanacSessionId.value = result.sessionId
+    canShare.value = false
+    shareUrl.value = ''
+    qrDataUrl.value = ''
+    if (result.sessionId) void buildShareQr(result.sessionId)
+  }
+}, { immediate: true })
 
 function onArInterpretation(event: Event) {
   const detail = (event as CustomEvent<{ interpretation?: ArInterpretation; fortune?: ArFortune; offline?: boolean }>).detail
@@ -692,7 +734,8 @@ function restart() {
            農民曆與問金鶴，使用者一路往下滑就能讀完。 -->
       <section v-else class="panel result" :style="scaleStyle">
         <p class="kicker">第 五 步 · 神 明 回 應</p>
-        <p v-if="isOffline" class="ar-notice offline">
+        <p v-if="lookupResult?.note" class="ar-notice offline">{{ lookupResult.note }}</p>
+        <p v-else-if="isOffline" class="ar-notice offline">
           目前離線，AI 解籤暫時無法提供。
         </p>
 
@@ -765,8 +808,10 @@ function restart() {
         </div>
 
         <div class="row">
-          <button class="btn ghost" type="button" @click="restart">再問一題</button>
-          <button class="btn primary" type="button" @click="router.push('/')">回 首 頁</button>
+          <button v-if="lookupResult" class="btn ghost" type="button" @click="emit('restart-lookup')">查 別 支 籤</button>
+          <button v-else class="btn ghost" type="button" @click="restart">再問一題</button>
+          <button v-if="lookupResult" class="btn primary" type="button" @click="emit('start-oracle')">我 要 求 籤</button>
+          <button v-else class="btn primary" type="button" @click="router.push('/')">回 首 頁</button>
         </div>
       </section>
 
