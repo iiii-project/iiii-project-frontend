@@ -13,7 +13,8 @@ const back = ref(false)
 const message = ref('')
 const desktop = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 700px)')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const interactive = ref(desktop.matches)
+const canFlip = ref(desktop.matches)
+const motion = ref(!reduced.matches)
 let file: File | undefined
 let frame = 0
 
@@ -44,23 +45,30 @@ function reset() {
   stage.value?.style.removeProperty('--y')
 }
 function track(e: PointerEvent) {
-  if (!interactive.value || reduced.matches || back.value || e.pointerType !== 'mouse') return
+  if (!motion.value || back.value || !e.isPrimary) return
+  if (e.pointerType !== 'mouse' && !e.buttons) return
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     const el = stage.value
     if (!el) return
     const box = el.getBoundingClientRect()
-    el.style.setProperty('--x', String(2 * (e.clientX - box.left) / box.width - 1))
-    el.style.setProperty('--y', String(2 * (e.clientY - box.top) / box.height - 1))
+    // Touch pointers can move outside the card while still captured.
+    const axis = (offset: number, size: number) => String(Math.max(-1, Math.min(1, 2 * offset / size - 1)))
+    el.style.setProperty('--x', axis(e.clientX - box.left, box.width))
+    el.style.setProperty('--y', axis(e.clientY - box.top, box.height))
   })
+}
+function release(e: PointerEvent) {
+  if (e.isPrimary && e.pointerType !== 'mouse') reset()
 }
 function modeChanged() {
   reset()
-  interactive.value = desktop.matches
+  canFlip.value = desktop.matches
+  motion.value = !reduced.matches
   back.value = false
 }
 function flip() {
-  if (!interactive.value || !qr.value) return
+  if (!canFlip.value || !qr.value) return
   reset()
   back.value = !back.value
 }
@@ -94,19 +102,20 @@ onUnmounted(() => {
   <dialog ref="dialog" aria-label="數位平安符" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
     <section>
       <button class="close" aria-label="關閉" @click="$emit('close')">×</button>
-      <button v-if="image" ref="stage" class="stage" :class="{ back }" :aria-disabled="!interactive" :tabindex="interactive ? 0 : -1"
-        :aria-label="back ? '點擊卡片，返回平安符' : [card.number, card.ganzhi, card.poem, card.note, image.wish, interactive ? '點擊平安符，將好運帶走' : ''].join(' ')"
-        @pointermove="track" @pointerleave="reset" @pointercancel="reset" @click="flip">
+      <button v-if="image" ref="stage" class="stage" :class="{ back }" :tabindex="canFlip ? 0 : -1"
+        :aria-label="back ? '點擊卡片，返回平安符' : [card.number, card.ganzhi, card.poem, card.note, image.wish, canFlip ? '點擊平安符，將好運帶走' : ''].join(' ')"
+        @pointerdown="track" @pointermove="track" @pointerup="release" @pointerleave="reset" @pointercancel="reset" @click="flip">
         <span class="tilt">
           <span class="turn">
             <span class="face front">
-              <template v-if="interactive">
+              <template v-if="motion">
                 <img v-for="(src, i) in image.art" :key="i" :src="src" alt="" draggable="false" />
                 <span class="glint" :style="{ maskImage: 'url(' + image.art[2] + ')' }"></span>
               </template>
-              <img v-else class="flat" :src="image.png" alt="數位平安符" />
+              <!-- Keep the full wallpaper as the long-press target above the moving layers. -->
+              <img v-if="!canFlip || !motion" class="flat" :class="{ transparent: motion }" :src="image.png" alt="數位平安符" />
             </span>
-            <span v-if="interactive" class="face reverse" :aria-hidden="!back">
+            <span v-if="canFlip" class="face reverse" :aria-hidden="!back">
               <img class="ground" :src="image.art[0]" alt="" />
               <span class="brand">籤 好 運</span>
               <strong>將這份好運帶走</strong>
@@ -117,7 +126,7 @@ onUnmounted(() => {
           </span>
         </span>
       </button>
-      <p aria-live="polite">{{ message || (!image ? '正在為你開符…' : interactive ? (back ? '點擊卡片，返回平安符' : '點擊平安符，將好運帶走') : '也可長按圖片收藏') }}</p>
+      <p aria-live="polite">{{ message || (!image ? '正在為你開符…' : canFlip ? (back ? '點擊卡片，返回平安符' : '點擊平安符，將好運帶走') : motion ? '滑動感受金箔光澤，長按圖片收藏' : '也可長按圖片收藏') }}</p>
       <footer v-if="image">
         <a :href="image.png" :download="amuletFileName(card)">儲存平安符</a>
         <button @click="share">分享平安符</button>
@@ -164,7 +173,14 @@ button, a { background: none; color: inherit; font: inherit; border: none; paddi
   transform: rotateX(calc(-10deg * var(--y))) rotateY(calc(10deg * var(--x)));
   transition: transform .45s ease-out;
 }
-.stage:hover:not(.back) .tilt { transition-duration: .13s; }
+.stage:active:not(.back) .tilt { transition-duration: .13s; }
+@media (hover: hover) {
+  .stage:hover:not(.back) .tilt { transition-duration: .13s; }
+}
+.flat.transparent { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .stage:not(.back) { touch-action: pinch-zoom; }
+}
 .turn { transition: transform .8s cubic-bezier(.45,0,.23,1); }
 .back .turn { transform: rotateY(180deg); }
 .turn::before {
@@ -227,6 +243,6 @@ a { background: linear-gradient(125deg,#f8dfab,#d9af73); color: #54141b; }
   .turn::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage *, .stage:hover:not(.back) .tilt { transition: none; }
+  .stage *, .stage:hover:not(.back) .tilt, .stage:active:not(.back) .tilt { transition: none; }
 }
 </style>
