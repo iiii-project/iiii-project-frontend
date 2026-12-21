@@ -84,7 +84,7 @@ async function searchAlmanac() {
 </template>
 
 <style scoped>
-.query-page { position: relative; min-height: 100dvh; padding: 0 20px calc(80px + env(safe-area-inset-bottom)); color: #3a2c22; font-family: 'Noto Serif TC', serif; }
+.query-page { position: relative; min-height: 100dvh; padding: 0 20px calc(80px + env(safe-area-inset-bottom)); color: #3a2c22; font-family: var(--temple-font); }
 .sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: #ece4d2 url('../../assets/images/ground2.webp') center bottom / cover no-repeat; }
 .bar, .content { position: relative; z-index: 1; width: 100%; margin: 0 auto; }
 .bar { max-width: 940px; padding: calc(26px + env(safe-area-inset-top)) 0 10px; }

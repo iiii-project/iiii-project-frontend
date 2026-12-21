@@ -11,6 +11,7 @@
   --gold-soft: #f2e2b3;
   --gold-line: rgba(255, 215, 0, 0.5);
   --glass: linear-gradient(180deg, rgba(74, 64, 56, 0.28), rgba(20, 16, 14, 0.48));
+  --temple-font: "Noto Serif TC", serif;
   color: var(--gold-soft);
   background: var(--wu-mu-hei);
   font-family: "Noto Serif TC", "Noto Sans TC", serif;

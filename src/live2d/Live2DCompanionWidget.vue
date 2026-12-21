@@ -50,4 +50,10 @@ onMounted(() => {
      pointer-events:auto（見 Live2DCompanion.vue）。 */
   pointer-events: none;
 }
+
+@media (max-width: 640px) {
+  .live2d-companion {
+    display: none;
+  }
+}
 </style>

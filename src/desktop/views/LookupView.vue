@@ -1,18 +1,7 @@
 <script setup lang="ts">
 /* 查籤：/lookup
-   跟求籤同一套精靈流程，只是抽籤那一段換成「你手上已經有籤號了」：
-     第一步 籤號（或掃我們自己產的籤 QR）
-     第二步 選方向
-     第三步 說心事（可留白）→ 誠心送出
-     過場   龍銜籤（與求籤同一段動畫）
-     結果   籤紙 + 籤書解釋 + AI 解籤 + 可帶走的 QR
-
-   送出時建立場次並帶上 fortune_number：後端會把這支籤釘在場次上、狀態直接是
-   confirmed，所以不必走祈求→抽籤→擲筊就能解籤，也因此一定有 session id，
-   QR 一律拿得到。AI 解籤是盡力而為——它慢（實測 ~21 秒）就先把籤詩與籤書解釋
-   顯示出來，解籤回來再補進「神明指點」那一頁；真的失敗也只是少了那一段，
-   籤詩、籤書解釋與 QR 都還在。 */
-import { computed, onBeforeUnmount, ref } from 'vue'
+   輸入籤號後選擇方向並說明心事，流程沿用求籤頁的互動與結果呈現。 */
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toUserMessage } from '@/api/client'
 import {
@@ -24,15 +13,13 @@ import {
 import type { Category, Fortune, FortuneSet, Interpretation } from '@/types/divination'
 import { useFontScale } from '@/utils/fontScale'
 import { OFFLINE_MAX_NUMBER, offlineFortuneByNumber } from '@/utils/offlineFortunes'
-import { fortuneShareUrl, makeQrDataUrl } from '@/utils/qr'
 import { useSpeechInput } from '@/utils/speech'
-import AmuletButton from '@/desktop/components/AmuletButton.vue'
 import FontScaleControl from '@/desktop/components/FontScaleControl.vue'
-import FortunePoem from '@/desktop/components/FortunePoem.vue'
-import FortuneReading from '@/desktop/components/FortuneReading.vue'
 import OracleTransition from '@/desktop/components/OracleTransition.vue'
-import QrScanner from '@/desktop/components/QrScanner.vue'
 
+const OracleWizard = defineAsyncComponent(() => import('./OracleWizard.vue'))
+
+const emit = defineEmits<{ 'show-result': []; 'restart-lookup': []; 'start-oracle': [] }>()
 const router = useRouter()
 const { scaleStyle } = useFontScale()
 
@@ -41,11 +28,6 @@ const homeIcon = new URL('../../assets/images/home.webp', import.meta.url).href
 const moneyIcon = new URL('../../assets/images/money.webp', import.meta.url).href
 const wellnessIcon = new URL('../../assets/images/wellness.webp', import.meta.url).href
 const godOfWealthIcon = new URL('../../assets/images/god-of-wealth.webp', import.meta.url).href
-
-/* 籤詩固定在結果卡片的最上面（見樣式裡的 position: sticky），
-   但它本身很高，字級開大更高，所以要能收起來把空間讓給解籤。 */
-const paperCollapsed = ref(false)
-function togglePaper() { paperCollapsed.value = !paperCollapsed.value }
 
 // 與求籤流程同一組方向與說明，解籤才會落在同一個語彙裡
 const CATEGORIES: { value: Category; label: string; icon: string; hint: string }[] = [
@@ -181,8 +163,6 @@ const interpretation = ref<Interpretation | null>(null)
 const almanacSessionId = ref<string | null>(null)
 const waitingInterpretation = ref(false)
 const aiNote = ref('')
-const shareUrl = ref('')
-const qrDataUrl = ref('')
 
 /* 送出：先建場次（快，拿到 session id 就有 QR），接著跑領籤過場，
    AI 解籤在過場期間於背景跑——那 5 秒剛好拿來等它，揭曉時多半已經備好；
@@ -215,7 +195,6 @@ async function submit() {
     /* QR 與 AI 解籤在過場開始前就發出去，讓那 5 秒的動畫時間拿去等它們，
        揭曉的時候籤詩（多半連解籤）已經備好。 */
     almanacSessionId.value = session.session_id
-    void buildShareQr(session.session_id)
     void askAi(session.session_id)
     await revealWithTransition()
   } catch (error) {
@@ -234,15 +213,7 @@ async function submit() {
 async function revealWithTransition() {
   await transitionEl.value?.play()
   step.value = 4
-}
-
-async function buildShareQr(sessionId: string) {
-  shareUrl.value = fortuneShareUrl(sessionId)
-  try {
-    qrDataUrl.value = await makeQrDataUrl(shareUrl.value, 300)
-  } catch {
-    qrDataUrl.value = '' // 產不出圖就只顯示網址，不擋畫面
-  }
+  emit('show-result')
 }
 
 /* 有 AI 就問 AI。沒有（本機沒開模型、服務暫時掛掉）就明講一句，
@@ -255,13 +226,14 @@ async function askAi(sessionId: string) {
     if (result.fortune && fortune.value) fortune.value = { ...fortune.value, ...result.fortune }
     if (!interpretation.value) aiNote.value = 'AI 解籤這次沒有回內容，以下是籤書上的解釋。'
   } catch {
-    aiNote.value = 'AI 解籤暫時無法使用，以下先為你顯示籤詩與籤書上的解釋；這支籤的紀錄已經留著，稍後掃 QR 再看就會補上。'
+    aiNote.value = 'AI 解籤暫時無法使用，以下先為你顯示籤詩與籤書上的解釋；這支籤的紀錄已經留著，之後可再開啟分享頁查看。'
   } finally {
     waitingInterpretation.value = false
   }
 }
 
 function restart() {
+  emit('restart-lookup')
   step.value = 1
   almanacSessionId.value = null
   numberInput.value = ''
@@ -271,111 +243,13 @@ function restart() {
   interpretation.value = null
   waitingInterpretation.value = false
   aiNote.value = ''
-  shareUrl.value = ''
-  qrDataUrl.value = ''
   errorMessage.value = ''
 }
 
-/* ── 籤書上的解釋 ──
-   這是籤書資料（跟 AI 解籤是兩回事），依所選方向排在最前面。 */
-const MEANING_LABELS: { key: keyof Fortune; label: string; category?: Category }[] = [
-  { key: 'general_meaning', label: '一般' },
-  { key: 'health_meaning', label: '身體健康', category: 'health' },
-  { key: 'family_meaning', label: '家庭平安', category: 'family' },
-  { key: 'career_meaning', label: '工作錢財', category: 'career' },
-  { key: 'love_meaning', label: '感情姻緣', category: 'love' },
-  { key: 'study_meaning', label: '功名學業', category: 'study' },
-  { key: 'wealth_meaning', label: '財運投資', category: 'wealth' },
-  { key: 'relationship_meaning', label: '人際關係', category: 'relationship' },
-  { key: 'travel_meaning', label: '出行遠遊', category: 'travel' }
-]
-
-/* 「問金鶴」分頁用的上下文：問題、籤號、籤詩原文、白話與 AI 解籤，讓追問都接著這支籤回答。 */
-const chatContext = computed(() => {
-  const f = fortune.value
-  if (!f) return ''
-  const parts: string[] = [`使用者查籤時問的是：「${askedQuestion.value}」。`, `查到第 ${f.number} 籤。`]
-  if (f.poem) parts.push(`籤詩原文：${f.poem.replace(/\s+/g, ' ').trim()}`)
-  if (f.translation) parts.push(`白話：${f.translation}`)
-  const i = interpretation.value
-  if (i?.overall_meaning) parts.push(`解籤結果：${i.overall_meaning}`)
-  if (i?.relation_to_question) parts.push(i.relation_to_question)
-  if (i?.suggested_actions?.length) parts.push(`建議：${i.suggested_actions.join('，')}。`)
-  if (i?.warnings?.length) parts.push(`要留意的是：${i.warnings.join('，')}。`)
-  return parts.join('\n')
-})
-const chatSuggestions = [
-  '這支籤對我問的事有什麼建議？',
-  '籤詩的意思可以再講白話一點嗎？',
-  '接下來我要特別注意什麼？'
-]
-
-const bookMeanings = computed(() => {
-  const f = fortune.value
-  if (!f) return []
-  const list = MEANING_LABELS.map((item) => ({
-    label: item.label,
-    text: String(f[item.key] ?? '').trim(),
-    mine: item.category !== undefined && item.category === category.value
-  })).filter((item) => item.text)
-  // 自己問的那個方向排前面
-  return [...list.filter((item) => item.mine), ...list.filter((item) => !item.mine)]
-})
-const openMeaning = ref('')
-const shownMeaning = computed(
-  () => bookMeanings.value.find((item) => item.label === openMeaning.value) ?? bookMeanings.value[0] ?? null
-)
-
-/* ── 掃 QR（第一步的另一個入口）── */
-const scanOpen = ref(false)
-const scannerEl = ref<InstanceType<typeof QrScanner> | null>(null)
-const scanNote = ref('')
-
-async function openScanner() {
-  scanOpen.value = true
-  scanNote.value = ''
-  errorMessage.value = ''
-  await Promise.resolve() // 等元件掛上再開相機
-  scannerEl.value?.start({ facingMode: 'environment' })
-}
-
-function closeScanner() {
-  scannerEl.value?.stop()
-  scanOpen.value = false
-}
-
-/* 從 QR 內容裡認出「本站的籤」。
-   接受三種寫法：完整網址（任何網域，只看路徑）、/fortune/<id> 這樣的路徑、
-   以及只有一組 UUID 的裸字串——實體籤上若只印 id，掃了照樣認得。 */
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-
-function sessionIdFromQr(text: string): string | null {
-  const trimmed = text.trim()
-  const pathMatch = trimmed.match(/\/fortune\/([^/?#\s]+)/i)
-  if (pathMatch) return pathMatch[1]
-  if (UUID.test(trimmed) && trimmed.replace(UUID, '').trim() === '') return trimmed
-  return null
-}
-
-function onDecoded(text: string) {
-  const sessionId = sessionIdFromQr(text)
-  if (!sessionId) {
-    scanNote.value = '這張 QR 不是本站的籤，請掃籤詩頁上那一張，或直接輸入籤號。'
-    scannerEl.value?.start({ facingMode: 'environment' }) // 讓人可以馬上再掃
-    return
-  }
-  router.push(`/fortune/${sessionId}`)
-}
-
-function onScanError(message: string) {
-  scanNote.value = message
-}
-
-onBeforeUnmount(() => scannerEl.value?.stop())
 </script>
 
 <template>
-  <div class="lookup-page" :class="{ 'is-result': step === 4 && fortune }" :style="scaleStyle">
+  <div v-if="step < 4" class="lookup-page" :style="scaleStyle">
     <div class="sky" aria-hidden="true"></div>
     <div class="godlight" aria-hidden="true"></div>
 
@@ -396,45 +270,29 @@ onBeforeUnmount(() => scannerEl.value?.stop())
     </header>
 
     <main class="wrap">
-      <!-- 第一步：籤號（或掃 QR） -->
+      <!-- 第一步：籤號 -->
       <section v-if="step === 1" class="panel">
         <p class="kicker">第 一 步</p>
         <h1>手上這支籤是第幾號？</h1>
-        <p class="lede">
-          輸入籤號就能查籤詩，接著可以請神明依你的處境解這支籤。
-          <span class="note">如果拿到的是我們的籤詩 QR，直接掃更快。</span>
-        </p>
-
-        <template v-if="!scanOpen">
-          <label class="field">
-            <span class="field-label">籤 號</span>
-            <input
-              v-model="numberInput"
-              class="no-input"
-              type="number"
-              inputmode="numeric"
-              :min="1"
-              :max="MAX_NUMBER"
-              :placeholder="`1 - ${MAX_NUMBER}`"
-              @keyup.enter="confirmNumber"
-            />
-          </label>
-          <div class="row">
-            <button class="btn ghost" type="button" @click="openScanner">掃 QR 取 籤</button>
-            <button class="btn primary" type="button" :disabled="isLoading || parsedNumber === null" @click="confirmNumber">
-              {{ isLoading ? '查 籤 中…' : '下 一 步' }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else>
-          <QrScanner ref="scannerEl" @decoded="onDecoded" @error="onScanError" />
-          <p v-if="scanNote" class="scan-note">{{ scanNote }}</p>
-          <p class="scan-help">籤詩頁上那張「把這支籤帶走」的 QR 就是。掃到會直接打開那一支籤。</p>
-          <div class="row">
-            <button class="btn ghost" type="button" @click="closeScanner">改 用 輸 入 籤 號</button>
-          </div>
-        </template>
+        <p class="lede">輸入籤號就能查籤詩，接著可以請神明依你的處境解這支籤。</p>
+        <label class="field">
+          <span class="field-label">籤 號</span>
+          <input
+            v-model="numberInput"
+            class="no-input"
+            type="number"
+            inputmode="numeric"
+            :min="1"
+            :max="MAX_NUMBER"
+            :placeholder="`1 - ${MAX_NUMBER}`"
+            @keyup.enter="confirmNumber"
+          />
+        </label>
+        <div class="row">
+          <button class="btn primary" type="button" :disabled="isLoading || parsedNumber === null" @click="confirmNumber">
+            {{ isLoading ? '查 籤 中…' : '下 一 步' }}
+          </button>
+        </div>
       </section>
 
       <!-- 第二步：選方向 -->
@@ -526,98 +384,15 @@ onBeforeUnmount(() => scannerEl.value?.stop())
         </div>
       </section>
 
-      <!-- 結果 -->
-      <section v-else-if="fortune" class="panel result">
-        <p class="kicker">神 明 回 應 · {{ fortuneSetName || '六十甲子籤' }}</p>
-
-        <div class="paper">
-          <FortunePoem
-            v-show="!paperCollapsed"
-            :poem="fortune.poem"
-            :number="fortune.number"
-            :ganzhi="fortune.ganzhi"
-            :title="fortune.title"
-          />
-        </div>
-        <!-- 收起／展開籤詩：收起時只留一條籤號列，仍然固定在最上面 -->
-        <button class="paper-toggle" type="button" :aria-expanded="!paperCollapsed" @click="togglePaper">
-          <template v-if="paperCollapsed">
-            <span class="mini-no">第 {{ fortune.number }} 籤</span>
-            <span v-if="fortune.ganzhi" class="mini-ganzhi">{{ fortune.ganzhi }}</span>
-            <span class="toggle-hint">展 開 籤 詩 ▼</span>
-          </template>
-          <span v-else class="toggle-hint">收 起 籤 詩 ▲</span>
-        </button>
-
-        <!-- 中段：解籤、籤書、摘要。只有這一區會捲，籤詩與動作按鈕固定不動 -->
-        <div class="result-scroll">
-          <p v-if="aiNote" class="ai-note">{{ aiNote }}</p>
-
-          <!-- 白話、典故、AI 解籤：分頁，一次讀一段 -->
-          <FortuneReading
-            :translation="fortune.translation"
-            :explanation="fortune.story"
-            :interpretation="interpretation"
-            :session-id="almanacSessionId"
-            :share-url="shareUrl || null"
-            :qr-data-url="qrDataUrl"
-            :offline-hint="shareUrl ? null : '離線查詢沒有留下紀錄，無法用 QR 帶走。'"
-            :pending="waitingInterpretation"
-            :chat-context="chatContext"
-            :chat-suggestions="chatSuggestions"
-          />
-
-          <!-- 籤書的各方向解釋：自己問的那個方向排最前面 -->
-          <div v-if="bookMeanings.length" class="book">
-            <p class="book-title">籤 書 解 釋</p>
-            <div class="book-list">
-              <button
-                v-for="item in bookMeanings"
-                :key="item.label"
-                class="book-item"
-                :class="{ on: shownMeaning?.label === item.label }"
-                type="button"
-                @click="openMeaning = item.label"
-              >
-                {{ item.label }}
-              </button>
-            </div>
-            <p v-if="shownMeaning" class="book-text">{{ shownMeaning.text }}</p>
-          </div>
-
-          <dl class="summary">
-            <div>
-              <dt>要問的事</dt>
-              <dd>
-                {{ askedQuestion }}
-                <span v-if="!hasTypedQuestion" class="dd-note">（未填寫，以所選方向請示）</span>
-              </dd>
-            </div>
-          </dl>
-
-          <!-- 平安符：符面依這一支籤而不同（吉凶配色、印文、雲紋、八卦），可下載帶走 -->
-          <div class="row amulet-row">
-            <AmuletButton
-              :data="{
-                number: fortune.number,
-                ganzhi: fortune.ganzhi,
-                 poem: fortune.poem,
-                note: interpretation?.suggested_actions?.[0] || fortune.translation || fortune.general_meaning
-              }"
-            />
-          </div>
-
-          <div class="row">
-            <button class="btn ghost" type="button" @click="restart">查 別 支 籤</button>
-            <button class="btn primary" type="button" @click="router.push('/oracle')">我 要 求 籤</button>
-          </div>
-        </div>
-
-      </section>
-
       <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
     </main>
   </div>
+  <OracleWizard
+    v-else-if="fortune && category"
+    :lookup-result="{ fortune, category, question, interpretation, sessionId: almanacSessionId, pending: waitingInterpretation, offline: isOffline, note: aiNote }"
+    @restart-lookup="restart"
+    @start-oracle="emit('start-oracle')"
+  />
 </template>
 
 <style scoped>
@@ -634,7 +409,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   min-height: 100dvh;
   padding: 0 16px calc(40px + env(safe-area-inset-bottom));
   color: var(--ink);
-  font-family: 'Noto Serif TC', serif;
+  font-family: var(--temple-font);
   overflow-x: hidden;
 }
 
@@ -734,6 +509,9 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   letter-spacing: 0.06em;
   color: var(--jiang-hong-deep);
 }
+.lookup-page h1 {
+  text-shadow: none;
+}
 .lede {
   margin: 0 0 22px;
   font-size: calc(13.5px * var(--fs, 1));
@@ -767,23 +545,6 @@ onBeforeUnmount(() => scannerEl.value?.stop())
   color: var(--jiang-hong-deep);
 }
 .no-input:focus { outline: 2px solid rgba(212, 175, 55, 0.5); outline-offset: 1px; }
-
-.scan-note {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(166, 58, 58, 0.08);
-  border: 1px solid rgba(166, 58, 58, 0.24);
-  font-size: 12.5px;
-  line-height: 1.8;
-  color: var(--jiang-hong-deep);
-}
-.scan-help {
-  margin: 10px 0 0;
-  font-size: 12px;
-  line-height: 1.8;
-  color: rgba(91, 70, 53, 0.65);
-}
 
 /* 第二步：方向（沿用求籤流程的大圖示清單） */
 .choice-list { display: grid; gap: 10px; }
