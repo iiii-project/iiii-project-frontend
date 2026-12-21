@@ -661,6 +661,9 @@ const shownMeaning = computed(
   letter-spacing: 0.06em;
   color: var(--jiang-hong-deep);
 }
+.lookup-page h1 {
+  text-shadow: none;
+}
 .lede {
   margin: 0 0 22px;
   font-size: calc(13.5px * var(--fs, 1));
