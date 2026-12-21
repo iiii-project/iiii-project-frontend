@@ -549,8 +549,8 @@ onBeforeUnmount(() => {
       <p class="subtitle reveal-step-1">誠 心 一 問 · 天 意 自 來</p>
 
       <div class="actions reveal-step-2">
-        <button class="btn btn-primary" type="button" @click="enterHall()">入 殿 求 籤</button>
-        <button class="btn btn-ghost" type="button" @click="go('/query')">查籤／查農民曆</button>
+        <button class="btn btn-primary" type="button" @click="enterHall()"><span class="btn-label">入 殿 求 籤</span></button>
+        <button class="btn btn-ghost" type="button" @click="go('/query')"><span class="btn-label">查籤／查農民曆</span></button>
       </div>
       <div class="tutorial-link reveal-step-2">
         <button class="link-btn" type="button" @click="openTutorial">
@@ -826,6 +826,20 @@ body.home-intro-revealing .live2d-companion {
   padding: 19px 46px;
   border-radius: 999px;
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.25s ease, color 0.25s ease;
+}
+/* 字放大、加粗，但按鈕外框完全不變：字級維持原值（外框的寬高照它算），
+   改用 transform 只把文字本身放大——transform 不影響排版。
+   字型與求籤頁的「身體健康」等選項相同：Noto Serif TC 粗體（700）。 */
+.btn-label {
+  display: inline-block;
+  font-family: 'Noto Serif TC', serif;
+  font-weight: 700;
+  /* 粗體的半形空白比細體窄一點點（每個約 0.008em），補回來外框寬度才會完全不變 */
+  word-spacing: 0.0078em;
+  /* text-indent 會被 inline-block 再吃一次，按鈕本身已經縮排過了 */
+  text-indent: 0;
+  transform: scale(1.18);
+  transform-origin: center;
 }
 .btn-primary {
   background: linear-gradient(150deg, var(--jiang-hong), var(--jiang-hong-deep));
