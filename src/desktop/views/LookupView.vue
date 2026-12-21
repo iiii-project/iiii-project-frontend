@@ -602,8 +602,7 @@ onBeforeUnmount(() => scannerEl.value?.stop())
                 number: fortune.number,
                 ganzhi: fortune.ganzhi,
                  poem: fortune.poem,
-                note: fortune.translation || fortune.general_meaning,
-                shareUrl: shareUrl || null
+                note: interpretation?.suggested_actions?.[0] || fortune.translation || fortune.general_meaning
               }"
             />
           </div>

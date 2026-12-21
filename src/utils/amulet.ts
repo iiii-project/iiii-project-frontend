@@ -1,68 +1,44 @@
-/* 數位平安符。
-   舊版（temple_oracle_v17.html 的 generateAmulet）在抽完籤之後可以生成一張
-   600×900 的平安符 PNG 下載帶走，元件化時沒有搬過來，這裡把它接回來。
-   繪圖元素沿用舊版那一套台灣廟宇語彙：燕尾脊剪影、雲紋邊框、八卦圖騰、硃砂印章。
-
-   跟舊版最大的差別是「每一支籤的符長得不一樣」的程度：
-   舊版只依吉凶分三種配色，同一個吉凶等級的 20 幾支籤會長得幾乎一樣。
-   這裡在吉凶主色之外，另外用籤號當種子（seedFrom）決定色相偏移、雲紋的角度與
-   大小、八卦的轉向、印文選字與做舊缺口的位置——同一支籤永遠畫出同一張符
-   （這是他的符，不能每次按都不同），不同籤則明顯不同。 */
 import { splitPoem } from './poem'
-import { makeQrDataUrl } from './qr'
 import { formatRocDate } from './roc'
 
 export interface AmuletData {
-  /** 籤號 */
   number: number | string
   ganzhi?: string | null
   poem?: string | null
-  /** 符面下半的白話小語（白話翻譯或現代解說皆可） */
   note?: string | null
-  /** 祈福日期，預設今天 */
   date?: Date
-  /* 回訪連結（/fortune/<sessionId>）。給了就在符面蓋一枚 QR，
-     符被存下來或轉傳出去之後，掃一下就能回到這一支籤。
-     沒給就不畫——例如離線籤沒有場次編號，畫了也是死連結。 */
-  shareUrl?: string | null
+  temple?: string
 }
 
-const WIDTH = 600
-const HEIGHT = 900
-/** 輸出倍率：座標仍以 600×900 思考，實際像素放大這麼多倍（見 renderAmulet） */
-const OUTPUT_SCALE = 2
+export function cardDetails(data: AmuletData) {
+  const note = Array.from(data.note?.trim().replace(/\s+/g, ' ') || '')
+  return {
+    number: String(data.number),
+    ganzhi: data.ganzhi || '',
+    poem: splitPoem(data.poem).join('\n'),
+    note: note.length > 42 ? note.slice(0, 41).join('') + '…' : note.join(''),
+    dateLabel: formatRocDate(data.date || new Date()),
+    temple: data.temple || '籤好運・線上祈福'
+  }
+}
+export type Card = ReturnType<typeof cardDetails>
 
-type Tier = 'auspicious' | 'neutral' | 'caution'
-
-interface Theme {
-  top: string
-  bottom: string
-  gold: string
-  cloudOpacity: number
-  seals: string[]
+// Only the visible inscription travels with the link. Keep it out of HTTP requests.
+export function cardLink(card: Card) {
+  const bytes = new TextEncoder().encode(JSON.stringify(card))
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_')
+  return new URL('/amulet#' + token, import.meta.env.VITE_PUBLIC_ORIGIN || location.origin).href
 }
 
-const THEMES: Record<Tier, Theme> = {
-  auspicious: {
-    top: '#5c1a1a',
-    bottom: '#1c1210',
-    gold: 'rgba(255,221,140,0.95)',
-    cloudOpacity: 0.55,
-    seals: ['鎮宅光明', '福祿雙全', '諸事大吉']
-  },
-  neutral: {
-    top: '#3a1216',
-    bottom: '#14100e',
-    gold: 'rgba(212,175,55,0.85)',
-    cloudOpacity: 0.4,
-    seals: ['平安如意', '守心得安', '順時而行']
-  },
-  caution: {
-    top: '#241412',
-    bottom: '#0e0b0a',
-    gold: 'rgba(180,160,120,0.55)',
-    cloudOpacity: 0.25,
-    seals: ['趨吉避凶', '謹言慎行', '守正待時']
+export function readCard(hash: string): Card | null {
+  if (hash.length > 3000) return null
+  try {
+    const raw = atob(hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'))
+    const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0))))
+    if (!Object.keys(cardDetails({ number: '' })).every(key => typeof value?.[key] === 'string')) return null
+    return value.number && value.poem ? value : null
+  } catch {
+    return null
   }
 }
 
@@ -272,186 +248,127 @@ function wrapText(
   return cy
 }
 
-/** 畫出平安符，回傳 PNG 的 data URL */
-/* 把 QR 蓋到符面上。
-   刻意產 2 倍解析度再縮著畫：符是要被存進相簿、甚至被別人翻拍的，
-   QR 的模組邊緣一模糊就掃不出來。
-   下面墊一塊米白底板也是為了掃描對比——深色符面直接疊 QR 會讓相機辨識變差。 */
-async function drawShareQr(
-  ctx: CanvasRenderingContext2D,
-  url: string,
-  centerX: number,
-  centerY: number,
-  size: number,
-  gold: string
-): Promise<void> {
-  let qrUrl = ''
-  try {
-    /* 來源解析度給到繪製尺寸的 4 倍：符本身已經以 2 倍輸出，
-       再多留一倍才能在「被壓縮縮圖」之後還有足夠的模組像素可掃。
-       errorCorrectionLevel 維持 M（見 utils/qr），容錯與模組數的平衡較好。 */
-    qrUrl = await makeQrDataUrl(url, size * 4)
-  } catch {
-    return // 產不出來就不畫，符本身照樣成立
+// 600 × 1066⅔ design units, exported at 1350 × 2400.
+export function renderAmulet(card: Card) {
+  const rand = seedFrom(card.number)
+  function layer() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1350
+    canvas.height = 2400
+    const ctx = canvas.getContext('2d')!
+    ctx.scale(2.25, 2.25)
+    ctx.textAlign = 'center'
+    return ctx
   }
-  const image = await new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = qrUrl
-  })
-  if (!image) return
+  const base = layer()
+  const temple = layer()
+  const foil = layer()
+  const ink = layer()
+  const gold = '#edcb8c'
+  const metal = foil.createLinearGradient(0, 0, 600, 180)
+  ;['#a76a35', '#ffe8b0', '#cd944d', '#fff4cb', '#dfad65', '#ffedbc'].forEach((color, i) =>
+    metal.addColorStop(i / 5, color))
+  const lacquer = base.createRadialGradient(280, 212, 30, 300, 340, 760)
+  lacquer.addColorStop(0, '#b33829')
+  lacquer.addColorStop(.46, '#811d20')
+  lacquer.addColorStop(1, '#370d17')
+  base.fillStyle = lacquer
+  base.fillRect(0, 0, 600, 1067)
 
-  const pad = 7
-  const x = centerX - size / 2
-  const y = centerY - size / 2
-
-  ctx.save()
-  ctx.fillStyle = '#fbf9f5'
-  ctx.fillRect(x - pad, y - pad, size + pad * 2, size + pad * 2)
-  ctx.strokeStyle = gold
-  ctx.globalAlpha = 0.75
-  ctx.lineWidth = 1.5
-  ctx.strokeRect(x - pad, y - pad, size + pad * 2, size + pad * 2)
-  ctx.globalAlpha = 1
-  ctx.drawImage(image, x, y, size, size)
-  ctx.restore()
-
-  // 說明：小字、貼在碼下面，讓人知道這是可以掃的
-  ctx.save()
-  ctx.textAlign = 'center'
-  ctx.font = '11.5px "Noto Serif TC", serif'
-  ctx.fillStyle = 'rgba(242,226,179,0.8)'
-  ctx.fillText('掃 碼 回 看 這 支 籤', centerX, Math.min(y + size + pad + 17, 812))
-  ctx.restore()
-}
-
-export async function renderAmulet(data: AmuletData): Promise<string> {
-  const tier: Tier = 'neutral'
-  const theme = THEMES[tier]
-  const rand = seedFrom(data.number)
-
-  /* 以 2 倍解析度輸出（1200×1800）。
-     動機是 QR：符被轉傳時通訊軟體會壓縮縮圖，實測 600×900 的符縮到 40%
-     之後 QR 就掃不出來了。把畫布放大、再用 ctx.scale 把座標系縮回原本的
-     600×900，下面所有既有的排版座標都不用改，卻多了一倍的像素可以被壓。
-     整張符的線條與字也跟著變銳利。 */
-  const canvas = document.createElement('canvas')
-  canvas.width = WIDTH * OUTPUT_SCALE
-  canvas.height = HEIGHT * OUTPUT_SCALE
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return ''
-  ctx.scale(OUTPUT_SCALE, OUTPUT_SCALE)
-
-  // 底色：吉凶決定主色，籤號決定色相微偏，同一等級的籤也不會長得一樣
-  const hueShift = Math.round((rand() - 0.5) * 26)
-  const bg = ctx.createLinearGradient(0, 0, 0, HEIGHT)
-  bg.addColorStop(0, theme.top)
-  bg.addColorStop(1, theme.bottom)
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  ctx.save()
-  ctx.globalCompositeOperation = 'overlay'
-  ctx.fillStyle = `hsla(${(28 + hueShift + 360) % 360}, 60%, 50%, 0.16)`
-  ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  ctx.restore()
-
-  // 雲紋邊框（四角）：角度與大小依籤號變化
-  const cloudScale = 0.9 + rand() * 0.45
-  drawCloudMotif(ctx, 80, 80, cloudScale, theme.cloudOpacity, theme.gold)
-  drawCloudMotif(ctx, 520, 80, -cloudScale, theme.cloudOpacity, theme.gold)
-  drawCloudMotif(ctx, 80, 820, cloudScale * 0.9, theme.cloudOpacity * 0.8, theme.gold)
-  drawCloudMotif(ctx, 520, 820, -cloudScale * 0.9, theme.cloudOpacity * 0.8, theme.gold)
-
-  // 外框（雙線）
-  ctx.strokeStyle = theme.gold
-  ctx.lineWidth = 6
-  ctx.strokeRect(24, 24, 552, 852)
-  ctx.globalAlpha = 0.5
-  ctx.lineWidth = 1.5
-  ctx.strokeRect(38, 38, 524, 824)
-  ctx.globalAlpha = 1
-
-  /* 以下由上往下依序排版（不是寫死座標）：
-     籤詩可能 2～6 句、白話可能 1～4 行，寫死 y 會在句子少的時候留一個大洞。 */
-  let y = 0
-
-  /* 符頂：燕尾脊剪影 + 金色字樣。
-     原本畫的是品牌 logo PNG，但那張圖是為亮底設計的（自帶暗紅色字樣），
-     疊在深色符面上會變成一團看不清的髒污，所以改成自己畫。 */
-  drawSwallowtailRoof(ctx, WIDTH / 2, 108, 360, theme.gold, 0.85)
-  ctx.textAlign = 'center'
-  ctx.fillStyle = theme.gold
-  ctx.font = 'bold 30px "Noto Serif TC", serif'
-  ctx.fillText('籤 好 運', WIDTH / 2, 156)
-  y = 200
-
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'alphabetic'
-  // logo 裡已經有「籤好運」，標題就不再重複一次，避免兩層字疊在一起
-  ctx.fillStyle = '#f2e2b3'
-  ctx.font = '24px "Noto Serif TC", serif'
-  ctx.fillText('數 位 平 安 符', WIDTH / 2, y)
-  y += 24
-  ctx.font = '12.5px "Noto Serif TC", serif'
-  ctx.fillStyle = 'rgba(242,226,179,0.7)'
-  ctx.fillText('TAIWAN TEMPLE ORACLE · 六十甲子籤', WIDTH / 2, y)
-
-  // 籤號圓章
-  const circleR = 74
-  const circleY = y + 34 + circleR
-  ctx.beginPath()
-  ctx.arc(WIDTH / 2, circleY, circleR, 0, Math.PI * 2)
-  ctx.strokeStyle = theme.gold
-  ctx.lineWidth = 3
-  ctx.stroke()
-  ctx.font = 'bold 32px "Noto Serif TC", serif'
-  ctx.fillStyle = '#f2e2b3'
-  const subtitle = data.ganzhi || ''
-  ctx.fillText(`第 ${data.number} 籤`, WIDTH / 2, circleY + (subtitle ? -4 : 11))
-  if (subtitle) {
-    ctx.font = '18px "Noto Serif TC", serif'
-    ctx.fillText(subtitle, WIDTH / 2, circleY + 28)
+  // Concentric wave brocade
+  base.strokeStyle = '#ffd18e16'
+  for (let y = 0; y < 1120; y += 24) {
+    base.beginPath()
+    for (let x = (y % 48) * 2; x < 680; x += 96) {
+      for (let r = 6; r <= 48; r += 6) {
+        base.moveTo(x - r, y)
+        base.arc(x, y, r, Math.PI, 2 * Math.PI)
+      }
+    }
+    base.stroke()
   }
-  y = circleY + circleR + 48
-
-  // 籤詩本文：一句一行（來源可能整行用逗號隔開，交給 splitPoem 斷句）
-  const lines = splitPoem(data.poem).slice(0, 6)
-  ctx.font = '19px "Noto Serif TC", serif'
-  ctx.fillStyle = '#f2e2b3'
-  lines.forEach((line) => {
-    ctx.fillText(line, WIDTH / 2, y)
-    y += 36
-  })
-
-  // 白話小語
-  if (data.note) {
-    y += 16
-    ctx.font = '14px "Noto Serif TC", serif'
-    ctx.fillStyle = 'rgba(242,226,179,0.85)'
-    y = wrapText(ctx, data.note.trim(), WIDTH / 2, y, 430, 24, 4) + 10
+  foil.strokeStyle = metal
+  foil.fillStyle = metal
+  foil.shadowColor = '#310710'
+  foil.shadowOffsetY = 3
+  foil.shadowBlur = 3
+  for (const inset of [15, 24, 36]) {
+    foil.lineWidth = inset === 24 ? 4 : 1
+    foil.beginPath()
+    foil.roundRect(inset, inset, 600 - inset * 2, 1067 - inset * 2, 30)
+    foil.stroke()
+  }
+  for (const x of [0, 600]) {
+    for (const y of [0, 1067]) {
+      foil.save()
+      foil.translate(x, y)
+      foil.scale(x ? -1 : 1, y ? -1 : 1)
+      foil.lineWidth = 2
+      foil.stroke(new Path2D('M36 152V98H61V61H98V36H152 M36 120H80V80H120V36 M48 48H70V70H48Z'))
+      foil.restore()
+    }
   }
 
-  /* 八卦與硃砂印：擺在剩下的空間中央，但不要壓到頁腳（頁腳固定在 826/852），
-     所以給一個上下界。 */
-  const baguaY = Math.min(Math.max(y + 74, 686), 752)
-  drawBagua(ctx, WIDTH / 2, baguaY, 44, theme.gold, 0.6, rand() * Math.PI)
-  const sealText = theme.seals[Math.floor(rand() * theme.seals.length)] ?? theme.seals[0]
-  drawSeal(ctx, 448, baguaY + 4, 80, sealText, rand)
-
-  /* 回訪 QR：擺在八卦（中央 300）的左邊 152，正好與右邊的硃印（448）對稱，
-     所以構圖是「左碼、中八卦、右印」，不是硬塞一塊。
-     y 跟著八卦走，八卦的上下界已經避開頁腳（826/852），這裡不會壓到字。 */
-  if (data.shareUrl) {
-    await drawShareQr(ctx, data.shareUrl, 150, baguaY + 2, 112, theme.gold)
+  // Sun disc, radiating lines and double swallowtail eaves
+  temple.strokeStyle = gold
+  temple.save()
+  temple.translate(300, 189)
+  for (let i = 0; i < 120; i++) {
+    temple.rotate(Math.PI / 60)
+    temple.globalAlpha = .32
+    temple.beginPath()
+    temple.moveTo(59, 0)
+    temple.lineTo(i % 5 ? 75 : 91, 0)
+    temple.stroke()
   }
+  temple.restore()
+  temple.fillStyle = '#f9c674'
+  temple.beginPath()
+  temple.arc(300, 189, 51, 0, Math.PI * 2)
+  temple.fill()
+  temple.fillStyle = '#741b1c'
+  temple.fill(new Path2D('M130 182 Q300 133 470 182 L507 216 H93 Z'))
+  for (const offset of [0, 6, 12]) {
+    drawSwallowtailRoof(temple, 300, 192 + offset, 285, gold, .95)
+    drawSwallowtailRoof(temple, 300, 237 + offset, 382, gold, .85)
+  }
+  for (const x of [146, 168, 239, 361, 432, 454]) {
+    temple.strokeRect(x, 246, 5, 26)
+  }
+  drawCloudMotif(temple, 122, 294, .8, .58, gold)
+  drawCloudMotif(temple, 478, 294, -.8, .58, gold)
+  foil.font = 'bold 26px "Noto Serif TC", serif'
+  foil.fillText('籤 好 運', 300, 88)
+  foil.font = 'bold 44px "Noto Serif TC", serif'
+  foil.fillText('數 位 平 安 符', 300, 329)
+  foil.font = '25px "Noto Serif TC", serif'
+  foil.fillText(['第 ' + card.number + ' 籤', card.ganzhi].filter(Boolean).join('   ·   '), 300, 381, 410)
+  for (const y of [408, 717]) {
+    foil.lineWidth = 1
+    foil.stroke(new Path2D('M100 ' + y + 'h185m30 0h185'))
+    foil.fill(new Path2D('M300 ' + (y - 7) + 'l7 7 -7 7 -7 -7Z'))
+  }
+  ink.fillStyle = '#fff3da'
+  const lines = splitPoem(card.poem)
+  const step = Math.min(62, 264 / lines.length)
+  ink.font = 'bold ' + Math.min(36, step * .75) + 'px "Noto Serif TC", serif'
+  lines.forEach((line, i) => ink.fillText(Array.from(line).join(' '), 300,
+    575 + (i - (lines.length - 1) / 2) * step, 440))
+  ink.font = '23px "Noto Serif TC", serif'
+  wrapText(ink, card.note, 300, 765, 418, 34, 3)
+  drawBagua(temple, 300, 912, 60, gold, .7, rand() * Math.PI)
+  const wishes = ['平安如意', '守心得安', '順時而行', '福祿雙全', '諸事大吉']
+  const wish = wishes[Math.floor(rand() * wishes.length)]!
+  ink.fillStyle = '#951e1b'
+  ink.fillRect(263, 875, 74, 74)
+  drawSeal(ink, 300, 912, 68, wish, rand)
+  ink.fillStyle = gold
+  ink.font = '19px "Noto Serif TC", serif'
+  ink.fillText(card.dateLabel, 300, 1009)
 
-  ctx.font = '13px "Noto Serif TC", serif'
-  ctx.fillStyle = 'rgba(242,226,179,0.55)'
-  ctx.fillText(`祈福日期：${formatRocDate(data.date ?? new Date())}`, WIDTH / 2, 826)
-  ctx.fillText('僅為互動祈福小語，非命理定論，願你事事順心', WIDTH / 2, 852)
-
-  return canvas.toDataURL('image/png')
+  const art = [base, temple, foil, ink].map(ctx => ctx.canvas.toDataURL())
+  for (const ctx of [temple, foil, ink]) base.drawImage(ctx.canvas, 0, 0, 600, 2400 / 2.25)
+  return { art, png: base.canvas.toDataURL(), wish }
 }
 
 /** 下載用的檔名 */

@@ -123,7 +123,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <div v-if="shareUrl" class="takeaway">
         <img v-if="qrDataUrl" class="takeaway-qr" :src="qrDataUrl" alt="掃描以在手機上開啟這支籤" />
         <div v-else class="takeaway-qr is-pending">QR 產生中…</div>
-        <p>用手機掃描，推開廟門就能收下這支籤。想留成圖片的話，平安符也帶著同一個連結。</p>
+        <p>用手機掃描，推開廟門就能收下這支籤。也可以開啟平安符，收藏專屬桌布。</p>
         <p class="takeaway-url">{{ shareUrl }}</p>
       </div>
       <p v-else>{{ offlineHint }}</p>

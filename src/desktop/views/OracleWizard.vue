@@ -726,7 +726,7 @@ function restart() {
               </div>
               <div class="take-away-text">
                 <h4>現 在 用 手 機 帶 走</h4>
-                <p>用手機掃描，推開廟門就能收下這支籤。想留成圖片的話，下面的平安符也帶著同一個連結。</p>
+                <p>用手機掃描，推開廟門就能收下這支籤。也可以開啟下方平安符，收藏專屬桌布。</p>
                 <p v-if="shareUrl" class="share-url">{{ shareUrl }}</p>
               </div>
             </div>
@@ -742,8 +742,7 @@ function restart() {
                   number: fortune.no,
                   ganzhi: fortune.ganzhi,
                   poem: fortune.poem,
-                  note: fortune.modern || fortune.explain,
-                  shareUrl: canShare ? shareUrl : null
+                  note: interpretation?.suggested_actions?.[0] || fortune.modern || fortune.explain
                 }"
               />
             </div>
