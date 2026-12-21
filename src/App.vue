@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { wsService } from '@/live2d/websocketService'
+import { useLive2DChatStore } from '@/stores/live2dChatStore'
 
 /* Live2D 小夥伴整套引擎（webSDK Framework 與音訊播放 composable）目前是
    全站最大的一塊前端程式碼。改成動態 import 讓它獨立成一個 chunk，
@@ -9,12 +11,23 @@ import { useRoute } from 'vue-router'
 const Live2DCompanionWidget = defineAsyncComponent(() => import('@/live2d/Live2DCompanionWidget.vue'))
 
 const route = useRoute()
+const chat = useLive2DChatStore()
 const isImmersiveRoute = computed(() => route.meta.immersive === true)
 
 watch(
   isImmersiveRoute,
   (isImmersive) => document.body.classList.toggle('is-immersive-route', isImmersive),
   { immediate: true }
+)
+
+watch(
+  () => route.path,
+  (path, previous) => {
+    if (path === '/' && previous !== '/' && chat.currentHistoryUid && wsService.getCurrentState() === 'OPEN') {
+      wsService.sendMessage({ type: 'create-new-history' })
+    }
+  },
+  { flush: 'post' }
 )
 
 </script>
