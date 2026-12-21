@@ -21,6 +21,7 @@ import FortunePoem from '@/desktop/components/FortunePoem.vue'
 import FortuneReading from '@/desktop/components/FortuneReading.vue'
 import OracleTransition from '@/desktop/components/OracleTransition.vue'
 
+const emit = defineEmits<{ 'show-result': []; 'restart-lookup': []; 'start-oracle': [] }>()
 const router = useRouter()
 const { scaleStyle } = useFontScale()
 
@@ -222,6 +223,7 @@ async function submit() {
 async function revealWithTransition() {
   await transitionEl.value?.play()
   step.value = 4
+  emit('show-result')
 }
 
 async function buildShareQr(sessionId: string) {
@@ -250,6 +252,7 @@ async function askAi(sessionId: string) {
 }
 
 function restart() {
+  emit('restart-lookup')
   step.value = 1
   almanacSessionId.value = null
   numberInput.value = ''
@@ -536,7 +539,7 @@ const shownMeaning = computed(
 
           <div class="row">
             <button class="btn ghost" type="button" @click="restart">查 別 支 籤</button>
-            <button class="btn primary" type="button" @click="router.push('/oracle')">我 要 求 籤</button>
+            <button class="btn primary" type="button" @click="emit('start-oracle')">我 要 求 籤</button>
           </div>
         </div>
 
