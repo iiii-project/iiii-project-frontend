@@ -109,6 +109,8 @@ export function playOracleTransition(els, onCovered, hooks = {}) {
     video.removeEventListener("timeupdate", onTimeUpdate);
     video.removeEventListener("ended", onEnded);
     if (capTimer) clearTimeout(capTimer);
+    // 通知全站背景音樂：過場影片結束，可以淡入回來
+    window.dispatchEvent(new Event("oracle-transition:end"));
     // 過場結束，把 AR 的繪圖負載放回去
     if (hooks.onEnd) hooks.onEnd();
   };
@@ -162,6 +164,8 @@ export function playOracleTransition(els, onCovered, hooks = {}) {
 
   // 播放期間把 AR 的重繪工作停掉，讓解碼吃得到資源
   if (hooks.onStart) hooks.onStart();
+  // 通知全站背景音樂：過場影片（龍）有自己的配樂，先淡出避免兩段音樂打架
+  window.dispatchEvent(new Event("oracle-transition:start"));
 
   const tryPlay = video.play();
   if (tryPlay && typeof tryPlay.catch === "function") {
