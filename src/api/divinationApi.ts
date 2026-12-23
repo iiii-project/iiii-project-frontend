@@ -4,7 +4,6 @@ import type {
   Fortune,
   DivinationSession,
   FortuneSet,
-  HistoryItem,
   InteractionMode,
   Interpretation
 } from '@/types/divination'
@@ -59,17 +58,6 @@ export async function interpretFortune(sessionId: string): Promise<DivinationSes
     `/divinations/${sessionId}/interpret/`
   )
   return unwrap(data)
-}
-
-export async function listHistory(anonymousUserId?: string): Promise<HistoryItem[]> {
-  const { data } = await apiClient.get<ApiResponse<ListResponse<HistoryItem>> | ListResponse<HistoryItem>>('/divinations/', {
-    params: anonymousUserId ? { anonymous_user_id: anonymousUserId } : undefined
-  })
-  return unwrap(data).items
-}
-
-export async function deleteHistoryItem(sessionId: string): Promise<void> {
-  await apiClient.delete(`/divinations/${sessionId}/`)
 }
 
 /* 掃 QR 進來時用：依 session id 取回那一次求籤（籤詩 + AI 解籤）。

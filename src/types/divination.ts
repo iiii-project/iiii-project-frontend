@@ -68,13 +68,6 @@ export interface DivinationSession {
   interpretation?: Interpretation | null
 }
 
-export interface HistoryItem extends DivinationSession {
-  question: string
-  category: Category
-  categories?: Category[]
-  created_at?: string
-}
-
 export interface ApiErrorBody {
   error?: {
     code?: string
